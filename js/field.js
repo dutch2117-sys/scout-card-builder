@@ -1,0 +1,309 @@
+/* Scout Card Builder - SVG field + play renderer (used by editor, library thumbnails, print, present) */
+(function (SB) {
+  'use strict';
+  var NS = 'http://www.w3.org/2000/svg';
+  var K = 20; // px per yard in the SVG viewBox
+
+  SB.THEMES = {
+    field: { bg: '#2d6a3e', stripe: '#2a6439', line: 'rgba(255,255,255,.35)', hash: 'rgba(255,255,255,.55)', side: '#ffffff', los: '#4fc3f7', text: 'rgba(255,255,255,.55)', run: null, block: '#ffffff', halo: 'rgba(0,0,0,.55)', ink: '#ffffff' },
+    light: { bg: '#ffffff', stripe: '#ffffff', line: '#cfd6dd', hash: '#9aa5b1', side: '#6b7785', los: '#1d4ed8', text: '#8a94a0', run: null, block: '#111827', halo: 'rgba(255,255,255,.9)', ink: '#111827' },
+    bw: { bg: '#ffffff', stripe: '#ffffff', line: '#d4d4d4', hash: '#8a8a8a', side: '#555555', los: '#000000', text: '#777777', run: '#000000', block: '#000000', halo: 'rgba(255,255,255,.9)', ink: '#000000', bwPlayers: true }
+  };
+
+  function el(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) { if (attrs[k] != null) e.setAttribute(k, attrs[k]); });
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  function trim(pts, a, b) {
+    // remove `a` px from the start and `b` px from the end of a polyline
+    var out = pts.slice();
+    function len(p, q) { return Math.hypot(p.x - q.x, p.y - q.y); }
+    function cut(arr, d) {
+      while (arr.length > 1 && d > 0) {
+        var l = len(arr[0], arr[1]);
+        if (l > d) {
+          var t = d / l;
+          arr[0] = { x: arr[0].x + (arr[1].x - arr[0].x) * t, y: arr[0].y + (arr[1].y - arr[0].y) * t };
+          return arr;
+        }
+        d -= l; arr.shift();
+      }
+      return arr;
+    }
+    out = cut(out, a);
+    out.reverse(); out = cut(out, b); out.reverse();
+    return out;
+  }
+
+  function Field(opts) {
+    opts = opts || {};
+    this.opts = opts;
+    this.V = SB.VIEW;
+    var W = (SB.VIEW.xmax - SB.VIEW.xmin) * K, H = (SB.VIEW.ymax - SB.VIEW.ymin) * K;
+    this.W = W; this.H = H;
+    this.svg = el('svg', { viewBox: '0 0 ' + W + ' ' + H, xmlns: NS, 'class': 'field-svg', preserveAspectRatio: 'xMidYMid meet' });
+    this.view = 'defense';
+    this.bx = 0;
+  }
+
+  Field.prototype.toScreen = function (wx, wy) {
+    var V = this.V;
+    if (this.view === 'offense') return { x: (V.xmax - wx) * K, y: (V.ymax - wy) * K };
+    return { x: (wx - V.xmin) * K, y: (wy - V.ymin) * K };
+  };
+  Field.prototype.toWorld = function (sx, sy) {
+    var V = this.V;
+    if (this.view === 'offense') return { x: V.xmax - sx / K, y: V.ymax - sy / K };
+    return { x: sx / K + V.xmin, y: sy / K + V.ymin };
+  };
+  Field.prototype.clientToWorld = function (cx, cy) {
+    var pt = this.svg.createSVGPoint();
+    pt.x = cx; pt.y = cy;
+    var m = this.svg.getScreenCTM();
+    if (!m) return { x: 0, y: 0 };
+    var p = pt.matrixTransform(m.inverse());
+    return this.toWorld(p.x, p.y);
+  };
+
+  /* draw(play, state)
+     state: {theme, view, labels, thumb, selPlayer, selAssign, preview:{pid,pts,kind}, handles:bool, hideAssign:[ids]} */
+  Field.prototype.draw = function (play, state) {
+    state = state || {};
+    var self = this, svg = this.svg;
+    var th = SB.THEMES[state.theme || 'field'];
+    this.view = state.view || (SB.settings && SB.settings.view) || 'defense';
+    var hashKey = (SB.settings && SB.settings.hashStd) || 'HS';
+    var hashX = SB.FIELD.hashes[hashKey] || 8.9;
+    var bx = play.hash === 'L' ? -hashX : play.hash === 'R' ? hashX : 0; // ball position on the field (world x)
+    // hash 'L'/'R' are PAGE sides (as drawn); ball sits that far from field center
+    this.bx = bx;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    // per-play window: run cards are short, pass cards are taller
+    var V = this.V = state.box || SB.viewBox(play);
+    var W = this.W = (V.xmax - V.xmin) * K, H = this.H = (V.ymax - V.ymin) * K;
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    var thumb = !!state.thumb;
+
+    el('rect', { x: 0, y: 0, width: W, height: H, fill: th.bg }, svg);
+
+    // ---- field markings (field-x -> ball-relative = fx - bx)
+    var g = el('g', { 'class': 'field-art' }, svg);
+    // yard lines every 5 yds from LOS
+    for (var d = -10; d <= 30; d += 5) {
+      if (d < V.ymin || d > V.ymax) continue;
+      if (d === 0) continue;
+      var a = this.toScreen(V.xmin, d), b = this.toScreen(V.xmax, d);
+      el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: th.line, 'stroke-width': 1 }, g);
+      if (!thumb && d > 0) {
+        var tp = this.toScreen(V.xmin + 0.5, d);
+        var t = el('text', { x: this.view === 'offense' ? tp.x - 18 : tp.x + 4, y: tp.y - 3, fill: th.text, 'font-size': 11, 'font-family': 'system-ui,sans-serif' }, g);
+        t.textContent = d;
+      }
+    }
+    // hash marks (every yard) and sideline ticks
+    var cols = [-hashX - bx, hashX - bx];
+    for (var yy = Math.ceil(V.ymin); yy <= V.ymax; yy++) {
+      cols.forEach(function (cx) {
+        if (cx < V.xmin || cx > V.xmax) return;
+        var p = self.toScreen(cx, yy);
+        el('line', { x1: p.x - 5, y1: p.y, x2: p.x + 5, y2: p.y, stroke: th.hash, 'stroke-width': 1.2 }, g);
+      });
+    }
+    // sidelines
+    [-SB.FIELD.halfWidth - bx, SB.FIELD.halfWidth - bx].forEach(function (sx) {
+      if (sx < V.xmin - 0.5 || sx > V.xmax + 0.5) return;
+      var p1 = self.toScreen(sx, V.ymin), p2 = self.toScreen(sx, V.ymax);
+      el('line', { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, stroke: th.side, 'stroke-width': 3 }, g);
+      // short ticks every yard, pointing in toward the field (screen direction depends on the view)
+      var inward = (sx < -bx ? 1 : -1) * (self.view === 'offense' ? -1 : 1);
+      for (var y2 = Math.ceil(V.ymin); y2 <= V.ymax; y2++) {
+        var q = self.toScreen(sx, y2);
+        el('line', { x1: q.x, y1: q.y, x2: q.x + 8 * inward, y2: q.y, stroke: th.side, 'stroke-width': 1 }, g);
+      }
+    });
+    // line of scrimmage
+    var l1 = this.toScreen(V.xmin, 0.55), l2 = this.toScreen(V.xmax, 0.55);
+    el('line', { x1: l1.x, y1: l1.y, x2: l2.x, y2: l2.y, stroke: th.los, 'stroke-width': 2.4, 'stroke-opacity': .9 }, g);
+
+    // ---- assignments
+    var ag = el('g', { 'class': 'assigns' }, svg);
+    var byId = {};
+    play.players.forEach(function (p) { byId[p.id] = p; });
+    var hide = state.hideAssign || [];
+    play.assignments.forEach(function (a) {
+      if (hide.indexOf(a.id) >= 0) return;
+      var p = byId[a.pid];
+      if (!p) return;
+      self.drawAssign(ag, a, p, th, state, thumb);
+    });
+    if (state.preview && state.preview.pts && state.preview.pts.length) {
+      var pp = byId[state.preview.pid];
+      if (pp) {
+        var tmp = { id: '_prev', pid: pp.id, kind: state.preview.kind || 'route', pts: state.preview.pts, end: state.preview.end || (state.preview.kind === 'block' ? 'block' : 'arrow'), dash: !!state.preview.dash, smooth: !!state.preview.smooth };
+        self.drawAssign(ag, tmp, pp, th, { preview: true }, thumb);
+      }
+    }
+
+    // ---- players
+    var pg = el('g', { 'class': 'players' }, svg);
+    play.players.forEach(function (p) { self.drawPlayer(pg, p, th, state, thumb); });
+
+    // ---- selection handles
+    if (state.handles && state.selAssign) {
+      var sa = play.assignments.filter(function (x) { return x.id === state.selAssign; })[0];
+      if (sa) {
+        var hg = el('g', { 'class': 'handles' }, svg);
+        sa.pts.forEach(function (q, i) {
+          var s = self.toScreen(q.x, q.y);
+          var h = el('circle', { cx: s.x, cy: s.y, r: 7, fill: '#fde047', stroke: '#111', 'stroke-width': 1.5, 'data-handle': i, 'data-aid': sa.id, 'class': 'handle', style: 'cursor:grab' }, hg);
+        });
+        // midpoint "add" handles
+        var pl = byId[sa.pid];
+        var chain = [{ x: pl.x, y: pl.y }].concat(sa.pts);
+        for (var i = 0; i < chain.length - 1; i++) {
+          var m = self.toScreen((chain[i].x + chain[i + 1].x) / 2, (chain[i].y + chain[i + 1].y) / 2);
+          el('circle', { cx: m.x, cy: m.y, r: 4.5, fill: 'rgba(253,224,71,.5)', stroke: '#111', 'stroke-width': 1, 'data-mid': i, 'data-aid': sa.id, 'class': 'handle', style: 'cursor:copy' }, hg);
+        }
+      }
+    }
+    return svg;
+  };
+
+  Field.prototype.playerRadius = function (p) { return p.type === 'OL' ? 9.6 : 10.6; };
+
+  Field.prototype.drawPlayer = function (parent, p, th, state, thumb) {
+    var s = this.toScreen(p.x, p.y);
+    var T = SB.TYPES[p.type] || SB.TYPES.WR;
+    var g = el('g', { 'data-player': p.id, 'class': 'player' + (state.selPlayer === p.id ? ' sel' : ''), style: 'cursor:pointer' }, parent);
+    var r = this.playerRadius(p);
+    var fill = T.fill, stroke = T.stroke, text = T.text;
+    if (th.bwPlayers) {
+      fill = p.type === 'OL' ? '#9ca3af' : '#ffffff'; stroke = '#000'; text = '#000';
+      if (p.type === 'FB') fill = '#e5e7eb';
+    }
+    if (state.selPlayer === p.id) {
+      el('circle', { cx: s.x, cy: s.y, r: r + 5, fill: 'none', stroke: '#fde047', 'stroke-width': 3 }, g);
+    }
+    if (p.center) {
+      el('rect', { x: s.x - r, y: s.y - r, width: r * 2, height: r * 2, fill: fill, stroke: stroke, 'stroke-width': 1.8, rx: 1.5 }, g);
+    } else if (p.type === 'QB') {
+      el('circle', { cx: s.x, cy: s.y, r: r, fill: fill, stroke: stroke, 'stroke-width': 2 }, g);
+    } else {
+      el('circle', { cx: s.x, cy: s.y, r: r, fill: fill, stroke: stroke, 'stroke-width': 1.8 }, g);
+    }
+    if (!thumb && state.labels !== false) {
+      var lab = p.label || '';
+      var t = el('text', { x: s.x, y: s.y + 4, 'text-anchor': 'middle', 'font-size': lab.length > 1 ? 9.5 : 12, 'font-weight': 700, fill: text, 'font-family': 'system-ui,sans-serif', 'pointer-events': 'none' }, g);
+      t.textContent = lab;
+    }
+    // transparent hit area (bigger for touch)
+    el('circle', { cx: s.x, cy: s.y, r: r + 6, fill: 'transparent', 'data-player': p.id }, g);
+  };
+
+  Field.prototype.drawAssign = function (parent, a, p, th, state, thumb) {
+    var self = this;
+    var chainW = [{ x: p.x, y: p.y }].concat(a.pts);
+    var pts = chainW.map(function (q) { return self.toScreen(q.x, q.y); });
+    if (pts.length < 2) return;
+    var T = SB.TYPES[p.type] || SB.TYPES.WR;
+    var isBlock = a.kind === 'block' || a.end === 'block';
+    var col;
+    if (th.run) col = th.run;
+    else if (th.bg === '#ffffff') col = (a.kind === 'ball') ? '#6b7280' : (isBlock ? th.block : T.stroke === '#1f2937' ? '#111827' : T.fill);
+    else col = isBlock ? th.block : (a.kind === 'ball' ? '#fde68a' : T.fill === '#ffffff' ? '#f8fafc' : T.fill);
+    if (th.bg === '#ffffff' && !th.run && !isBlock && a.kind !== 'ball') col = darken(T.fill);
+    if (th.bg === '#ffffff' && !th.run && !isBlock && a.kind !== 'ball' && p.type === 'QB') col = '#374151'; // white QB -> dark line on paper
+    var sw = a.thin ? 1.8 : (th.bg === '#ffffff' ? 2.6 : 3);
+    var poly = (a.smooth && pts.length > 2) ? SB.sampleSmooth(pts, 10) : pts;
+    var R = this.playerRadius(p) + 1.5;
+    var endLen = a.end === 'arrow' ? 9 : (a.end === 'block' ? 0 : 0);
+    poly = trim(poly, R, endLen);
+    if (poly.length < 2) return;
+    var d = SB.linePath(poly);
+    var g = el('g', { 'class': 'assign' + (state.selAssign === a.id ? ' sel' : ''), 'data-assign': a.id }, parent);
+    // halo for contrast
+    el('path', { d: d, fill: 'none', stroke: th.halo, 'stroke-width': sw + 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: th.bg === '#ffffff' ? 0 : 1 }, g);
+    var path = el('path', { d: d, fill: 'none', stroke: col, 'stroke-width': state.selAssign === a.id ? sw + 1.2 : sw, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+      'stroke-dasharray': a.dash ? (a.thin ? '3 4' : '7 5') : null, 'stroke-opacity': state.preview ? .7 : 1 }, g);
+    // end decoration
+    var last = poly[poly.length - 1], prev = poly[poly.length - 2];
+    var ang = Math.atan2(last.y - prev.y, last.x - prev.x);
+    if (a.end === 'arrow') {
+      var L = 11, Wd = 5.2;
+      var tip = { x: last.x + Math.cos(ang) * L, y: last.y + Math.sin(ang) * L };
+      var b1 = { x: last.x + Math.cos(ang + Math.PI / 2) * Wd, y: last.y + Math.sin(ang + Math.PI / 2) * Wd };
+      var b2 = { x: last.x + Math.cos(ang - Math.PI / 2) * Wd, y: last.y + Math.sin(ang - Math.PI / 2) * Wd };
+      el('polygon', { points: [tip, b1, b2].map(function (q) { return q.x.toFixed(1) + ',' + q.y.toFixed(1); }).join(' '), fill: col, stroke: th.bg === '#ffffff' ? 'none' : th.halo, 'stroke-width': .8 }, g);
+    } else if (a.end === 'block') {
+      var Lh = 9.5;
+      var b1 = { x: last.x + Math.cos(ang + Math.PI / 2) * Lh, y: last.y + Math.sin(ang + Math.PI / 2) * Lh };
+      var b2 = { x: last.x + Math.cos(ang - Math.PI / 2) * Lh, y: last.y + Math.sin(ang - Math.PI / 2) * Lh };
+      el('line', { x1: b1.x, y1: b1.y, x2: b2.x, y2: b2.y, stroke: col, 'stroke-width': sw + .6, 'stroke-linecap': 'round' }, g);
+    }
+    // route number badge
+    if (a.routeNum != null && !thumb && state.routeNums !== false) {
+      var bpos = last;
+      var tb = el('g', {}, g);
+      el('circle', { cx: bpos.x + Math.cos(ang) * 17, cy: bpos.y + Math.sin(ang) * 17, r: 7.5, fill: '#111827', stroke: '#fff', 'stroke-width': 1 }, tb);
+      var tt = el('text', { x: bpos.x + Math.cos(ang) * 17, y: bpos.y + Math.sin(ang) * 17 + 3.5, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 700, fill: '#fff', 'font-family': 'system-ui,sans-serif' }, tb);
+      tt.textContent = a.routeNum;
+    }
+    // wide invisible hit path
+    if (!state.preview) el('path', { d: d, fill: 'none', stroke: 'transparent', 'stroke-width': 16, 'data-assign': a.id, style: 'cursor:pointer' }, g);
+  };
+
+  function darken(hex) {
+    var m = /^#([0-9a-f]{6})$/i.exec(hex);
+    if (!m) return hex;
+    var n = parseInt(m[1], 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    r = Math.round(r * .72); g = Math.round(g * .72); b = Math.round(b * .72);
+    return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+  }
+
+  /* Window of field shown for a play. depth: 'run' (short) or 'pass' (tall). */
+  SB.DEPTHS = { run: 12.5, pass: 21 };
+  SB.viewBox = function (play) {
+    var minY = 0;
+    (play.players || []).forEach(function (p) { if (p.y < minY) minY = p.y; });
+    var ymin = Math.floor(Math.min(-5.5, minY - 1.7) * 2) / 2;
+    // width fits the widest player or line (+ room), symmetric around the ball
+    var mx = 0;
+    (play.players || []).forEach(function (p) { mx = Math.max(mx, Math.abs(p.x)); });
+    (play.assignments || []).forEach(function (a) { a.pts.forEach(function (q) { mx = Math.max(mx, Math.abs(q.x)); }); });
+    var half = Math.ceil(SB.clamp(mx + 2.5, 12, SB.VIEW.xmax));
+    return { xmin: -half, xmax: half, ymin: ymin, ymax: SB.DEPTHS[play.depth] || SB.DEPTHS.run };
+  };
+
+  SB.Field = Field;
+
+  /* convenience: a static SVG element for a play */
+  SB.renderPlaySvg = function (play, state) {
+    var f = new Field();
+    f.draw(play, state || {});
+    return f.svg;
+  };
+
+  /* SVG -> PNG blob (for downloads / pasting into slides) */
+  SB.svgToPng = function (svg, scale, cb) {
+    var clone = svg.cloneNode(true);
+    clone.setAttribute('xmlns', NS);
+    var vb = clone.getAttribute('viewBox').split(' ').map(Number);
+    clone.setAttribute('width', vb[2]); clone.setAttribute('height', vb[3]);
+    var xml = new XMLSerializer().serializeToString(clone);
+    var img = new Image();
+    img.onload = function () {
+      var c = document.createElement('canvas');
+      c.width = vb[2] * scale; c.height = vb[3] * scale;
+      var ctx = c.getContext('2d');
+      ctx.scale(scale, scale);
+      ctx.drawImage(img, 0, 0, vb[2], vb[3]);
+      c.toBlob(function (b) { cb(b); }, 'image/png');
+    };
+    img.onerror = function () { cb(null); };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+  };
+
+})(window.SB = window.SB || {});

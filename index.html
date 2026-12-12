@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Scout Card Builder</title>
+<link rel="stylesheet" href="css/style.css?v=1">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">Scout Card Builder <span id="teamLabel"></span></div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="builder" class="on">Builder</button>
+    <button data-tab="library">Library</button>
+    <button data-tab="import">Import scout data</button>
+    <button data-tab="script">Practice script</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+</header>
+
+<main>
+  <section id="tab-builder" class="tab builder">
+    <aside class="side" id="builderSide"></aside>
+    <div class="stage">
+      <div class="toolbar" id="toolbar"></div>
+      <div class="field-wrap" id="fieldWrap"></div>
+      <div class="tray" id="tray"></div>
+    </div>
+  </section>
+  <section id="tab-library" class="tab page" hidden></section>
+  <section id="tab-import" class="tab page" hidden></section>
+  <section id="tab-script" class="tab page" hidden></section>
+  <section id="tab-settings" class="tab page" hidden></section>
+</main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<!-- plain scripts, in order (works from GitHub Pages and by double-clicking the file) -->
+<script src="js/util.js?v=1"></script>
+<script src="js/data/formations.js?v=1"></script>
+<script src="js/core.js?v=1"></script>
+<script src="js/field.js?v=1"></script>
+<script src="js/concepts.js?v=1"></script>
+<script src="js/store.js?v=1"></script>
+<script src="js/editor.js?v=1"></script>
+<script src="js/library.js?v=1"></script>
+<script src="js/sheetreader.js?v=1"></script>
+<script src="js/importer.js?v=1"></script>
+<script src="js/print.js?v=1"></script>
+<script src="js/present.js?v=1"></script>
+<script src="js/scripts.js?v=1"></script>
+<script src="js/app.js?v=1"></script>
+</body>
+</html>

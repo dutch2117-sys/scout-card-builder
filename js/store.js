@@ -1,0 +1,173 @@
+/* Scout Card Builder - saved data (browser localStorage) + settings + JSON backup/restore */
+(function (SB) {
+  'use strict';
+
+  var KEY = 'scoutCardBuilder.v1';
+
+  SB.DEFAULT_SETTINGS = {
+    teamName: '',
+    sheetView: 'defense',   // page-left of the formation sheet = offense's RIGHT (see SB.rightSign)
+    view: 'offense',        // how plays are shown: 'offense' (offense at the bottom, going up - coach's choice) or 'defense' (like the formation sheets)
+    hashStd: 'HS',          // HS | NCAA | NFL
+    orientation: 'landscape',
+    printColor: 'bw',       // printed cards: 'bw' (coach's choice) | 'color'. The screen is always in color.
+    stalk: true,            // concepts draw receiver stalk blocks
+    routeNames: {}          // custom names for route numbers, e.g. {6: 'Square-in'}
+  };
+
+  function blank() {
+    return {
+      version: 1,
+      settings: SB.clone(SB.DEFAULT_SETTINGS),
+      opponents: [],        // {id, name}
+      plays: [],            // play objects (see CLAUDE.md)
+      scripts: [],          // practice scripts (later)
+      aliases: { formation: {}, play: {} }, // Hudl name -> {f: formation id, bf: backfield id} / run concept id ('' = no card)
+      importMap: null,      // our field -> their column header (remembered)
+      importDefaults: { backfield: 'gun1_l' },
+      scout: {}             // opponentId -> {id, snaps:[...], files:[...], imported}
+    };
+  }
+
+  var store = SB.store = { data: blank(), lastError: null };
+
+  store.load = function () {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) store.data = normalize(JSON.parse(raw));
+    } catch (e) {
+      store.lastError = e;
+      console.warn('Could not read saved data', e);
+    }
+    SB.settings = store.data.settings;
+    return store.data;
+  };
+
+  function normalize(d) {
+    var b = blank();
+    d = d || {};
+    Object.keys(b).forEach(function (k) { if (d[k] == null) d[k] = b[k]; });
+    d.settings = Object.assign(SB.clone(SB.DEFAULT_SETTINGS), d.settings || {});
+    d.aliases = Object.assign({ formation: {}, play: {} }, d.aliases || {});
+    d.importDefaults = Object.assign({ backfield: 'gun1_l' }, d.importDefaults || {});
+    d.scout = d.scout || {};
+    d.plays.forEach(function (p) { if (!p.depth) p.depth = 'run'; if (!p.tags) p.tags = []; });
+    return d;
+  }
+
+  var saveT = null;
+  store.save = function (now) {
+    clearTimeout(saveT);
+    function go() {
+      try {
+        localStorage.setItem(KEY, JSON.stringify(store.data));
+        store.lastError = null;
+      } catch (e) {
+        store.lastError = e;
+        SB.toast('Could not save - browser storage is full. Download a backup in Settings.', 5000);
+      }
+    }
+    if (now) go(); else saveT = setTimeout(go, 250);
+  };
+
+  /* ---------- plays ---------- */
+  store.plays = function () { return store.data.plays; };
+  store.getPlay = function (id) { return store.data.plays.filter(function (p) { return p.id === id; })[0] || null; };
+  store.savePlay = function (play) {
+    play.updated = Date.now();
+    var copy = SB.clone(play);
+    var i = store.data.plays.findIndex(function (p) { return p.id === play.id; });
+    if (i >= 0) store.data.plays[i] = copy; else store.data.plays.unshift(copy);
+    store.save();
+    return copy;
+  };
+  store.deletePlay = function (id) {
+    store.data.plays = store.data.plays.filter(function (p) { return p.id !== id; });
+    store.save();
+  };
+  store.duplicatePlay = function (id) {
+    var p = store.getPlay(id);
+    if (!p) return null;
+    var c = SB.clone(p);
+    c.id = SB.uid('play');
+    c.name = (p.name || SB.autoName(p)) + ' (copy)';
+    c.created = c.updated = Date.now();
+    var i = store.data.plays.indexOf(p);
+    store.data.plays.splice(i + 1, 0, c);
+    store.save();
+    return c;
+  };
+
+  /* ---------- opponents ---------- */
+  store.opponents = function () { return store.data.opponents; };
+  store.opponentName = function (id) {
+    var o = store.data.opponents.filter(function (x) { return x.id === id; })[0];
+    return o ? o.name : '';
+  };
+  store.addOpponent = function (name) {
+    name = String(name || '').trim();
+    if (!name) return '';
+    var ex = store.data.opponents.filter(function (x) { return x.name.toLowerCase() === name.toLowerCase(); })[0];
+    if (ex) return ex.id;
+    var o = { id: SB.uid('opp'), name: name };
+    store.data.opponents.push(o);
+    store.data.opponents.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    store.save();
+    return o.id;
+  };
+
+  /* ---------- backup / restore ---------- */
+  store.exportJSON = function () {
+    return JSON.stringify({ app: 'scout-card-builder', exported: new Date().toISOString(), data: store.data }, null, 1);
+  };
+  store.downloadBackup = function () {
+    var d = new Date().toISOString().slice(0, 10);
+    SB.download('scout-cards-backup-' + d + '.json', store.exportJSON(), 'application/json');
+  };
+  /* mode: 'merge' (add cards/opponents you don't have) or 'replace' (wipe and load) */
+  store.importJSON = function (text, mode) {
+    var obj = JSON.parse(text);
+    var d = obj && obj.data ? obj.data : obj;
+    if (!d || !Array.isArray(d.plays)) throw new Error('This file is not a Scout Card Builder backup.');
+    d = normalize(d);
+    if (mode === 'replace') {
+      store.data = d;
+    } else {
+      var have = {};
+      store.data.plays.forEach(function (p) { have[p.id] = 1; });
+      var oppMap = {};
+      d.opponents.forEach(function (o) { oppMap[o.id] = store.addOpponent(o.name); });
+      var added = 0;
+      d.plays.forEach(function (p) {
+        if (have[p.id]) return;
+        if (p.opponentId) p.opponentId = oppMap[p.opponentId] || '';
+        store.data.plays.push(p); added++;
+      });
+      ['formation', 'play'].forEach(function (k) { Object.assign(store.data.aliases[k], d.aliases[k] || {}); });
+      Object.keys(d.scout || {}).forEach(function (k) {
+        var nid = oppMap[k];
+        if (nid && !store.data.scout[nid]) { var r = d.scout[k]; r.id = nid; store.data.scout[nid] = r; }
+      });
+      (d.scripts || []).forEach(function (s) {
+        if (!store.data.scripts.some(function (x) { return x.id === s.id; })) store.data.scripts.push(s);
+      });
+      store.lastMergeCount = added;
+    }
+    SB.settings = store.data.settings;
+    store.save(true);
+  };
+
+  /* 'Empty A'..'Empty D' etc. for the duplicate names on the sheet */
+  SB.formationName = function (f) {
+    var m = /-([a-d])$/.exec(f.id);
+    return f.name + (m && !/ [A-D]$/.test(f.name) ? ' ' + m[1].toUpperCase() : '');
+  };
+
+  /* default card name when the coach didn't type one: "Power right - Pro" */
+  SB.autoName = function (play) {
+    var f = SB.formationById(play.formation);
+    var c = SB.conceptLabel ? SB.conceptLabel(play).replace(/ \((solid|flex)\)$/, '') : '';
+    return (c ? c + ' - ' : '') + (f ? SB.formationName(f) : 'Play');
+  };
+
+})(window.SB = window.SB || {});

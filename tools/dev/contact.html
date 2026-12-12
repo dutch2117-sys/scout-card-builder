@@ -1,0 +1,22 @@
+<!doctype html><meta charset=utf-8><body style="margin:0;background:#fff;font-family:sans-serif">
+<div id=out style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;padding:6px"></div>
+<script src="../../js/util.js"></script>
+<script src="../../js/data/formations.js"></script>
+<script src="../../js/core.js"></script>
+<script src="../../js/concepts.js"></script>
+<script src="../../js/field.js"></script>
+<script>
+SB.settings={sheetView:'defense',view:'defense',hashStd:'HS'};
+const mode=location.hash.slice(1)||'formations';
+const out=document.getElementById('out');
+function card(title,svg){const d=document.createElement('div');d.style.cssText='border:1px solid #ccc;font-size:12px';const t=document.createElement('div');t.textContent=title;t.style.cssText='padding:2px 4px;background:#eee;font-weight:600';d.append(t,svg);svg.style.width='100%';svg.style.display='block';out.append(d);}
+if(mode==='formations'){
+  SB.FORMATIONS.forEach(f=>{const p=SB.newPlay(f.id,'gun1_r');card(f.label+' '+f.str,SB.renderPlaySvg(p,{theme:'light'}));});
+} else {
+  const ids=SB.CONCEPTS.map(c=>c.id);
+  const bf=mode==='i'?['pro','uci']:mode==='gun'?['doubles','gun1_r']:['ace','uc1'];
+  ids.forEach(id=>{ [1,-1].slice(0,mode==='both'?2:1).forEach(dir=>{
+    const p=SB.newPlay(bf[0],bf[1]); SB.applyConcept(p,id,dir); card(id+' dir '+dir+' '+JSON.stringify(p.concept&&p.concept.abbr),SB.renderPlaySvg(p,{theme:'light'}));
+  });});
+}
+</script>

@@ -1,0 +1,112 @@
+# Scout Card Builder - project briefing
+
+You are continuing a build that was started in a different session. Read this whole file first.
+
+## Who this is for / why
+A high school or college football defensive staff wants a static website where they build **scout-team play cards**
+from an opponent's scouting data. The defensive staff uses the cards to prepare the defense each week; the offensive scout team runs them.
+The user is a coach, not a programmer: favor simple, robust, drag-and-drop-free-of-jargon UX, and explain things in football terms.
+
+## Decisions already made with the user
+- **Hosting:** GitHub Pages (static files only). No server, no build step. Data lives in `localStorage` with JSON export/import for sharing between coaches.
+- **Code style:** plain classic `<script>` files (no ES modules, no bundler) so `index.html` also works by double-click from disk (`file://`).
+  Everything hangs off one global `window.SB`. Each file is an IIFE. Keep it that way.
+- **Scout data source:** Hudl breakdown export (Excel or CSV). Column names vary by program, so the importer needs auto-detection plus a mapping screen (saved for next time).
+- **Outputs they need:** (1) screen mode for iPad/projector, (2) printed cards, one play per page, (3) a practice script with rep counts.
+- **Route bank:** standard tree, numbers 0-9: 0 Hitch, 1 Flat, 2 Slant, 3 Comeback, 4 Curl, 5 Out, 6 Dig, 7 Corner, 8 Post, 9 Go. Plus a "more routes" row and a draw-your-own tool. Already coded in `js/core.js` (`SB.ROUTES`, `SB.ROUTES_MORE`).
+- **Run first, pass later.** Run concepts are generated from templates (OL/back assignments are nearly the same for every team). Passing uses the route bank.
+
+## Feature spec (what the finished site does)
+1. **Builder:** pick a formation from a menu (48 formations from the user's PDF), pick a backfield set (separate picker, the PDF leaves the backfield blank), ball on hash L/M/R, personnel auto-computed.
+   - Click a receiver/back -> bottom tray shows routes 0-9 as little thumbnails (+ more routes, flip in/out, custom draw). Click an OL -> block options (base, zone, down, reach, pull-kick, pull-wrap, pass set). Click QB -> handoff, toss, drops, rollouts.
+   - Free-draw tool (freehand, simplified with `SB.simplify`, optional smoothing) for routes/blocks/motion/ball paths. Drag players (their lines move with them), drag line points, click midpoints to add points, Delete key, undo/redo, mirror play, flip view (defense/offense).
+   - Apply a **run concept** to the formation: choose concept + direction, the template draws everything; user then edits.
+2. **Library:** cards per opponent, thumbnails, search/filter (opponent, concept, formation, tag), duplicate, delete, multi-select to print or add to a script, JSON backup/restore, PNG export.
+3. **Import scout data:** upload Hudl file -> detect columns -> map their formation names and play names to ours (user teaches an alias once, it is remembered) -> tendency report (snaps, % of runs, YPC, explosive %, success by down/distance, hash) -> **auto-build cards for the top N run plays**, each in the formation(s) the opponent actually runs it from, with the stats printed on the card.
+4. **Present mode:** full-screen card, arrow keys/swipe to step through, notes toggle.
+5. **Print:** one card per page, landscape, header (opponent, play name, formation, concept, hash, personnel, rep #), big diagram, tendency line, coaching notes. Color or black-and-white (ink saver).
+6. **Practice script builder:** periods (e.g. Inside run, Outside run, Gap/Power, 3rd down), cards + rep counts, auto-build weighted by the opponent's real play frequency (use `SB.apportion`), reorder, number every rep, mix/shuffle option, print table, step through rep-by-rep in present mode.
+7. **Settings:** team name, sheet orientation, hash standard (HS 8.9 yd / NCAA 10 / NFL 3.08), print color, route-tree names, data backup/restore.
+8. Later ideas (do NOT build unprompted): Hudl clip links per play, coach notes/tells, pass-play auto-build, defensive-front ghost overlay (their run sheet is drawn vs Rocky / Over Stack / Under), shared opponent database through a Google Sheet.
+
+## Coordinate conventions (important, easy to get wrong)
+- World space = the formation PDF's *page space*: **x + is page-right, y + is downfield (toward the defense), backfield is negative y**, ball at (0,0), 1 unit = 1 yard.
+- Default view ("defense view") matches the user's PDFs: offense on top facing down the page. `SB.settings.view = 'offense'` rotates 180 degrees.
+- **ASSUMPTION TO CONFIRM WITH THE COACH:** in the user's sheets page-left is the *offense's right* (defense's viewpoint). `SB.rightSign()` returns -1 for that and is the single place that decides it (setting `sheetView`). It matters for importing Hudl "Right/Left" values, OL labels (LT/RT) and X/Z receiver labels.
+- Formation data in `js/data/formations.js` is in the PDF's diagram units (`u`, 1 = one OL spacing; `v` = 0 on the line, 1 = off the ball). `SB.uToX` converts to yards (splits outside the box are stretched 1.5x).
+- A play object: `{id,name,opponentId,formation,backfield,hash,players[],assignments[],concept,notes,tags,stats,created,updated}`.
+  Player `{id,type:'OL'|'QB'|'RB'|'FB'|'TE'|'WR',x,y,label,center?}`. Assignment `{id,pid,kind:'route'|'block'|'run'|'motion'|'ball',pts:[{x,y}] (does not include the start point),end:'arrow'|'block'|'none',dash,smooth,thin,routeNum?}`.
+
+## Status at hand-off
+### Done and rendering correctly
+- `js/data/formations.js` - all 48 formations, **extracted from the vector shapes in the user's PDF** (`tools/extract_formations.py` -> `tools/gen_formations_js.py`; re-run if the PDF changes). Visually checked against the PDF: they match, including Tank (6 OL), Buffalo (7 OL + optional extra) and the TO/EO sets. Duplicate names on the sheet (Empty x4, Quads x4) became `empty-a..d`, `quads-a..d`.
+- `js/util.js` (DOM helpers, geometry, smoothing, apportionment), `js/core.js` (backfields, labels, route bank, mirror, personnel, tight side), `js/field.js` (SVG field + player/assignment renderer, PNG export).
+- `js/concepts.js` - 22 run-concept generators (see below). They run without errors in all formations tested.
+- `tools/dev/` - contact-sheet harness. `cd tools/dev && npm i playwright` (or use an existing Playwright), then `node shot.js formations out.png 1500` or `node shot.js i out.png 1500` (concepts in an I-formation; also `gun`, `both`).
+
+### Built in session 2 (2026-12-11), tested in the browser
+- `index.html`, `css/style.css`, `js/store.js` (localStorage, settings, JSON backup merge/replace), `js/editor.js` (select/drag players + lines, handles, add-bend dots, freehand draw tool, tray: routes 0-9 + more + flip, OL blocks/pulls, QB ball/drops/rollout, back runs/lead/pass pro, receiver stalk/crack/jet motion, line editor; undo/redo; Delete/Esc/D/V keys), `js/app.js` (tabs, builder side panel, concept apply solid/flex, autosave, settings tab), `js/library.js` (grid, filters, open/duplicate/PNG/delete).
+- Field fixes: per-play `depth` ('run' 12.5 yd / 'pass' 21 yd, auto-switches when a deep route is added); window width fits the formation; `SB.uToX` now 1.3 yd per OL spacing inside the box; larger circles; sideline ticks fixed for offense view; stalk blocks 2.2 yd and optional (setting `stalk`).
+- Local testing: python `http.server` can't read ~/Downloads (macOS privacy), so copy the folder to a scratch dir and serve it there.
+
+### Real Hudl export (from the coach)
+the coach's real export (kept on his computer, outside this repo) - one sheet, 134 offensive snaps (55 runs). **Do not copy it into this repo** (it names a real opponent; the repo goes on GitHub). Columns used: PLAY #, ODK, QTR, YARD LN, HASH (L/M/R), OFF STR (L/R/BAL), PLAY DIR (L/R), DN, DIST, GN/LS, PLAY FAMILY (GAP, SWEEP, ZONE, DRAW, OPTION, RPO, DB, SO, QK...), PLAY TYPE (Run/Pass), RESULT, OFF FORM, OFF PLAY, PERSONNEL, MOTION DIR, OPP TEAM. BACKFIELD / BASIC FORMATION columns exist but are empty -> backfield must be picked by the coach (or a per-formation default).
+OFF FORM values mostly match sheet names, with typos ("TIGHT BUCH"); also DOUBLES STACK, QUAFFLE, TRIO WING, TIGHT SPLIT that need alias mapping. Run OFF PLAY values: SWEEP, COUNTER, INSIDE ZONE, OUTSIDE ZONE, BD COUNTER, G WRAP, QB POWER, ZONE READ, JET SWEEP, SPEED OPTION, QB DRAW, QB SWEEP, QB COUNTER... (sweep, speed option, QB power/counter/draw have no concept template yet).
+
+### Built in session 3 (2026-12-11): Hudl importer, tested with the real export
+- `js/sheetreader.js`: own .xlsx reader (zip + browser `DecompressionStream`, no SheetJS, works offline) and CSV/TSV parser.
+- `js/importer.js`: 5-step screen (File > Columns > Formations > Run plays > Report & cards). Column auto-detect (`SB.IMPORT_FIELDS` synonyms, saved to `data.importMap`); opponent from OPP TEAM; add-or-replace snaps per opponent in `data.scout[oppId]`; formation aliases `{f, bf}` and play aliases (concept id, '' = no card) remembered in `data.aliases`; typo names follow a matched look-alike; backfield auto-fixed to make 5 eligibles (`SB.fitBackfield`); tendency report (KPIs, run plays, down & distance, hash, formations); `SB.buildScoutCards` builds top N run plays x up to K formations, oriented to their OFF STR, PLAY DIR and HASH, back away from strength, `play.stats` (+ `stats.line`) shown in builder and library. Rebuilding updates stats only (key = opp|play|form).
+- New concepts: Sweep, Speed Option, QB Power, QB Counter, QB Draw (`qbVariant` in concepts.js).
+- Off-ball wing tucked just outside the tackle (|u| <= 3.3) is a TE (Tuff, Duff, Puff, Ace Invert -> 11 / 12 personnel).
+- `sample-data/FAKE-hudl-sample.csv` (made-up). Real export stays out of the repo.
+- Assumption to confirm: Hudl HASH / PLAY DIR / OFF STR L/R are the offense's left/right.
+- Browser cache bit me during testing; before GitHub Pages add `?v=` to script tags (or the single-file build).
+
+### Built in session 3b: print + present
+- `js/print.js`: `SB.printCards(items, {preview})` - items are plays or `{play, rep, label}` (for practice scripts). One card per page via `#printArea` + `@media print`; `@page` size from `settings.orientation`; theme `bw` unless `printColor === 'color'`. `SB.cardMeta(play)` = shared header text.
+- `js/present.js`: `SB.present(items, start)` full-screen overlay (Fullscreen API when allowed), arrows/space/swipe/buttons, N = notes, Esc closes. Same item format (shows "Rep n").
+- Library: tick boxes on cards, Print / Present selected (or all shown). Builder: Print, Present buttons. Settings: printed page orientation.
+- Tested: present stepping; print layout checked on screen by injecting the print CSS (real print dialog not testable in the pane).
+
+### Built in session 3c: practice script (`js/scripts.js`)
+- Script `{id,name,opponentId,date,mix,seed,periods:[{id,name,items:[{id,playId,reps}]}]}` in `data.scripts`.
+- `SB.autoBuildScript(s, total)`: periods Inside run / Outside run / Gap-Power (by concept family; Misc goes to Inside) + 3rd down (~20% of reps, weighted by `stats.downs['3rd']`). Reps split with `SB.apportion` by real frequency; a play with several cards shares its weight by formation snaps.
+- `SB.scriptReps(s)` numbers every rep (seeded shuffle inside each period when `mix`). Present rep-by-rep, printed table (`SB.printScriptTable`, portrait), print one card per play with its rep numbers. `SB.printNodes(pages, opts)` is the shared print helper.
+
+### NOT built yet (in this order)
+1. ~~Builder~~ done. ~~Importer~~ done (was step 3). ~~Print / present~~ done. ~~Practice script~~ done (was step 4).
+3. `js/importer.js` (CSV/XLSX; vendor SheetJS into `lib/`; CSV parser can be hand-written), alias maps, tendency stats, auto card builder. Make a **fake** sample file in `sample-data/` for testing (label it fake).
+4. `js/scripts.js` (practice script).
+5. README with GitHub Pages steps; optional `tools/build-single.js` that inlines everything into one standalone HTML file.
+6. Browser tests with Playwright for the main flows, and screenshots.
+
+### Known problems in what exists (found when reviewing the last contact sheets; not fixed yet)
+- **Concept templates are unverified against the user's sheet.** They are my interpretation of the standard schemes. Lead, Power, Counter, Zone, Stretch, Toss, Trap, Wham, Crunch are standard concepts and probably close; **Cut, Belly, Bend, Split Handback, Flip, Handback and Search are guesses** read from small thumbnails (`docs/reference/Offensive_Run_Concepts.pdf`, pages 1-4 are the user's sheet drawn vs Rocky / Over Stack / Under; pages 5-9 are a Seattle-style run-terms reference). Compare each against the PDF and fix, or ask the coach.
+- Receiver **stalk blocks** are drawn 4.6 yd long and look like heavy poles; shorten to about 2-3 yd or make them optional.
+- The field is too tall for run plays: the formation sits in the top third. Add a per-play depth (`run` ~13 yd vs `pass` ~22 yd) and make the view a little narrower (about +/-18 yd). Player circles could be slightly larger.
+- Sideline tick code in `field.js` has a leftover unused variable; the ticks may be mirrored wrongly in offense view. Check.
+- `SB.relabel` / label logic: X is the offense's left, Z the offense's right, TE = Y/U, extra WRs A/B/C, backs H/B and F. Check on formations like Trips Bunch.
+
+## Coach's answers (2026-12-11)
+- **View: offense's point of view** - offense at the bottom, play going toward the TOP of the page. Default `settings.view = 'offense'` (cards, library, print, present). His formation PDF is drawn the other way (backfield above the line), which confirms page-left = offense's right (`sheetView: 'defense'` stays).
+- **EO = End Over, TO = Tackle Over.**
+- **Empty** (when Hudl just says Empty) = 3 WR one side, 2 WR the other, no TE -> `empty-a`.
+- **Hash: high school** (`HS`, default).
+- **Labels:** receivers **X, Z, Y, H**; backs **R** and **F** (`SB.relabel`). X = widest on offense left, Z = widest on offense right, then Y, H (TEs first, then slots), a leftover X/Z, and R for the back split out in empty.
+- **Line spacing:** more room - `SB.uToX` is 1.6 yd per OL spacing inside the box.
+- **Printed cards: black & white** (`settings.printColor` default `'bw'`). The screen stays in color.
+
+## Open questions for the coach (ask, don't guess)
+(1-4 below are answered above.)
+1. Which side of the page is the offense's right in his formation sheet (assumption above)?
+2. What do **EO** and **TO** stand for on the sheet? TO looks like "tackle over" (3 OL one side of the center). They are encoded exactly as drawn; names are only labels.
+3. Empty A-D and Quads A-D: when Hudl just says "Empty", which variant should be the default? (Currently A.)
+4. Hash standard: high school (default), college or NFL?
+5. A **sample Hudl export** (a few rows, opponent name removed) - this decides the importer's column mapping. Ask for it before building `importer.js`.
+6. Does he want the offense's blocking drawn differently against the three fronts on his sheet (Rocky / Over Stack / Under)? Currently ignored.
+
+## Working agreements
+- Show him results visually: render the contact sheet or a screenshot after each major piece and look at it before moving on.
+- Do not commit or push unless he asks. When he is ready, create a GitHub repo, push, and turn on Pages (Settings > Pages > deploy from branch `main`, root).
+- Keep football vocabulary the same as his sheets (solid / flex, Lead, Power O, Counter OF, Crunch, etc.). Concept abbreviations from his sheet are in `concepts.js` (`LDSL`, `LDFX`, `PWRSL`, `PWROP`, `CTROF`, `CTROFO`, `ZNSL`, `ZNFX`, `STR`, `STRFX`...).
+- Solid = run toward the tight end / strength side; flex = away (`SB.tightSide`).

@@ -1,0 +1,15 @@
+# Real scouting files never go on GitHub (the site is public)
+*.xlsx
+*.xls
+*.csv
+!sample-data/FAKE-*.csv
+testdata/
+
+# Coaching reference PDFs stay on this computer
+docs/reference/
+
+# tools
+node_modules/
+tools/dev/node_modules/
+*.png
+.DS_Store
