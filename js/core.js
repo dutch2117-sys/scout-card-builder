@@ -72,6 +72,7 @@
 
   /* ---------------- formations ---------------- */
   SB.formationById = function (id) {
+    if (!id) return null;            // blank card: line only
     return SB.FORMATIONS.filter(function (f) { return f.id === id; })[0] || SB.FORMATIONS[0];
   };
 
@@ -102,8 +103,16 @@
   /* (re)create players from formation + backfield. Assignments are cleared. */
   SB.buildPlayers = function (play, mirror) {
     var f = SB.formationById(play.formation);
-    var bf = SB.backfieldById(play.backfield);
     var P = [];
+    if (!f) {                        // blank card: just the 5 linemen
+      [-2, -1, 0, 1, 2].forEach(function (u) {
+        P.push({ id: 'ol' + (u < 0 ? 'm' + (-u) : u), type: 'OL', x: SB.uToX(u), y: 0, label: '', center: u === 0 });
+      });
+      play.players = P; play.assignments = []; play.concept = null;
+      SB.relabel(play);
+      return play;
+    }
+    var bf = SB.backfieldById(play.backfield);
     // offensive line (center is u === 0)
     f.ol.concat(f.olx || []).sort(function (a, b) { return a - b; }).forEach(function (u) {
       P.push({ id: 'ol' + (u < 0 ? 'm' + (-u) : u), type: 'OL', x: SB.uToX(u), y: 0, label: '', center: u === 0, extra: (f.olx || []).indexOf(u) >= 0 });

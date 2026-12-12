@@ -87,6 +87,11 @@ OFF FORM values mostly match sheet names, with typos ("TIGHT BUCH"); also DOUBLE
 - Sideline tick code in `field.js` has a leftover unused variable; the ticks may be mirrored wrongly in offense view. Check.
 - `SB.relabel` / label logic: X is the offense's left, Z the offense's right, TE = Y/U, extra WRs A/B/C, backs H/B and F. Check on formations like Trips Bunch.
 
+### Session 4 (2026-12-11): live on GitHub Pages
+- Repo `dutch2117-sys/scout-card-builder`, site https://dutch2117-sys.github.io/scout-card-builder/ (Pages from `main` root). Bump `?v=N` on every script/css tag in index.html each release.
+- Site opens on a **Home** tab (tiles: Build a play / Import / Library / Practice script, recent cards, weekly steps). Click the brand to go home.
+- **Builder starts blank: only the 5 OL** (`formation: ''`, `backfield: ''`; `SB.formationById('')` returns null, `buildPlayers` makes 5 OL). Picking a formation adds the rest (backfield via `SB.fitBackfield`, default uc1); run concepts appear once a formation is set. A blank card is not saved until it is edited. The last card is no longer reopened at startup (it is in the Library / Home "recent").
+
 ## Coach's answers (2026-12-11)
 - **View: offense's point of view** - offense at the bottom, play going toward the TOP of the page. Default `settings.view = 'offense'` (cards, library, print, present). His formation PDF is drawn the other way (backfield above the line), which confirms page-left = offense's right (`sheetView: 'defense'` stays).
 - **EO = End Over, TO = Tackle Over.**

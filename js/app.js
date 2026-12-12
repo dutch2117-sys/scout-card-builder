@@ -3,7 +3,7 @@
   'use strict';
   var h = SB.h;
   var CUR_KEY = 'scoutCardBuilder.current';
-  var app = SB.app = { play: null, tab: 'builder', conceptId: 'power' };
+  var app = SB.app = { play: null, tab: 'home', conceptId: 'power' };
 
   /* ---------------- startup ---------------- */
   function start() {
@@ -14,11 +14,10 @@
       onView: function () { renderSide(); }
     });
     SB.$$('#tabs button').forEach(function (b) { b.addEventListener('click', function () { app.showTab(b.getAttribute('data-tab')); }); });
-    var last = null;
-    try { last = localStorage.getItem(CUR_KEY); } catch (e) { /* ignore */ }
-    if (last && SB.store.getPlay(last)) app.openPlay(last, true); else app.newPlay(true);
+    SB.$('.brand').addEventListener('click', function () { app.showTab('home'); });
+    app.newPlay(true);               // the builder always starts with a blank card (saved cards are in the Library)
     var tabFromUrl = (location.hash || '').slice(1);
-    app.showTab(['library', 'import', 'script', 'settings'].indexOf(tabFromUrl) >= 0 ? tabFromUrl : 'builder');
+    app.showTab(['builder', 'library', 'import', 'script', 'settings'].indexOf(tabFromUrl) >= 0 ? tabFromUrl : 'home');
     teamLabel();
   }
 
@@ -28,13 +27,54 @@
     app.tab = name;
     SB.$$('#tabs button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === name); });
     SB.$$('main > .tab').forEach(function (s) { s.hidden = s.id !== 'tab-' + name; });
+    if (name === 'home') renderHome(SB.$('#tab-home'));
     if (name === 'builder') app.editor.render();
     if (name === 'library') SB.renderLibrary(SB.$('#tab-library'));
     if (name === 'settings') renderSettings(SB.$('#tab-settings'));
     if (name === 'import') SB.renderImport(SB.$('#tab-import'));
     if (name === 'script') SB.renderScripts(SB.$('#tab-script'));
-    try { history.replaceState(null, '', name === 'builder' ? location.pathname : '#' + name); } catch (e) { /* file:// */ }
+    try { history.replaceState(null, '', name === 'home' ? location.pathname : '#' + name); } catch (e) { /* file:// */ }
+    window.scrollTo(0, 0);
   };
+
+  /* ---------------- home page ---------------- */
+  function renderHome(root) {
+    var S = SB.settings, plays = SB.store.plays(), opps = SB.store.opponents(), scripts = (SB.store.data.scripts || []);
+    root.innerHTML = '';
+    function tile(cls, title, text, go) {
+      return h('button', { 'class': 'tile ' + cls, onclick: go }, h('b', {}, title), h('span', {}, text));
+    }
+    root.appendChild(h('div', { 'class': 'home' },
+      h('div', { 'class': 'hero' },
+        h('h1', {}, S.teamName ? S.teamName + ' Scout Cards' : 'Scout Card Builder'),
+        h('p', {}, 'Build scout-team cards from your opponent\'s Hudl breakdown, then print them, show them on the iPad, or script practice.')),
+      h('div', { 'class': 'tiles' },
+        tile('main', 'Build a play', 'Start a new card from a blank line', function () { app.newPlay(true); app.showTab('builder'); }),
+        tile('', 'Import scout data', 'Load a Hudl export, see their tendencies, auto-build cards', function () { app.showTab('import'); }),
+        tile('', 'Library', plays.length + ' card' + (plays.length === 1 ? '' : 's') + ', ' + opps.length + ' opponent' + (opps.length === 1 ? '' : 's'), function () { app.showTab('library'); }),
+        tile('', 'Practice script', scripts.length ? scripts.length + ' script' + (scripts.length === 1 ? '' : 's') + ' - reps by period' : 'Periods and rep counts from their real tendencies', function () { app.showTab('script'); })),
+      recent(plays),
+      h('div', { 'class': 'steps' },
+        h('h3', {}, 'Each week'),
+        h('ol', {},
+          h('li', {}, h('b', {}, 'Import'), ' the opponent\'s Hudl export (Excel or CSV).'),
+          h('li', {}, h('b', {}, 'Build cards'), ' for their top runs - they come out in the formations they really use.'),
+          h('li', {}, h('b', {}, 'Fix or draw'), ' anything in the Builder.'),
+          h('li', {}, h('b', {}, 'Script practice'), ' - reps follow how often they run each play.'),
+          h('li', {}, h('b', {}, 'Print or present'), ' the cards for the scout team.')),
+        h('p', { 'class': 'small muted' }, 'Your cards are saved in this browser. Use Settings > Download backup to move them or share them with another coach.'))));
+  }
+  function recent(plays) {
+    if (!plays.length) return null;
+    var list = plays.slice().sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); }).slice(0, 4);
+    return h('div', { 'class': 'recent' }, h('h3', {}, 'Pick up where you left off'),
+      h('div', { 'class': 'rgrid' }, list.map(function (p) {
+        return h('button', { 'class': 'rcard', onclick: function () { app.openPlay(p.id); } },
+          SB.renderPlaySvg(p, { theme: 'light', view: SB.settings.view }),
+          h('b', {}, p.name || SB.autoName(p)),
+          h('span', { 'class': 'small muted' }, SB.store.opponentName(p.opponentId) || ''));
+      })));
+  }
 
   function renderComing(root, title, text) {
     root.innerHTML = '';
@@ -44,8 +84,7 @@
   /* ---------------- current card ---------------- */
   app.newPlay = function (quiet) {
     var opp = app.play ? app.play.opponentId : '';
-    var p = SB.newPlay('pro', 'uci', { opponentId: opp });
-    SB.applyConcept(p, app.conceptId, SB.signOfSide('R'), { stalk: SB.settings.stalk });
+    var p = SB.newPlay('', '', { opponentId: opp });   // blank: the 5 linemen only
     setPlay(p);
     if (!quiet) { app.showTab('builder'); SB.toast('New card'); }
   };
@@ -100,23 +139,31 @@
     // ---- formation
     root.appendChild(h('h3', {}, 'Formation'));
     root.appendChild(h('div', { 'class': 'row' }, h('select', { 'data-k': 'form', title: 'Formation (from your formation sheet)', onchange: function () {
-      var v = this.value; rebuild(function () { P.formation = v; });
-    } }, SB.FORMATION_GROUPS.map(function (g) {
+      var v = this.value; rebuild(function () {
+        P.formation = v;
+        if (v && !P.backfield) P.backfield = SB.fitBackfield ? SB.fitBackfield(v, 'uc1') : 'uc1';
+      });
+    } }, h('option', { value: '', selected: !P.formation }, '- Pick a formation -'), SB.FORMATION_GROUPS.map(function (g) {
       return h('optgroup', { label: g }, SB.FORMATIONS.filter(function (f) { return f.group === g; }).map(function (f) {
         return h('option', { value: f.id, selected: f.id === P.formation }, SB.formationName(f) + '  (' + f.str + ')');
       }));
     }))));
-    root.appendChild(h('div', { 'class': 'row' }, h('select', { 'data-k': 'bf', title: 'Backfield set', onchange: function () {
+    if (!P.formation) {
+      root.appendChild(h('div', { 'class': 'info' }, 'Only the line is on the field. Pick a formation to add the QB, backs and receivers.'));
+    } else root.appendChild(h('div', { 'class': 'row' }, h('select', { 'data-k': 'bf', title: 'Backfield set', onchange: function () {
       var v = this.value; rebuild(function () { P.backfield = v; });
     } }, SB.BACKFIELDS.map(function (b) { return h('option', { value: b.id, selected: b.id === P.backfield }, SB.backfieldLabel(b)); }))));
     var pers = SB.personnel(P), ts = SB.tightSide(P);
-    root.appendChild(h('div', { 'class': 'info' },
+    if (P.formation) root.appendChild(h('div', { 'class': 'info' },
       h('b', {}, pers.code + ' personnel'), ' · ', pers.rb + ' RB, ' + pers.te + ' TE, ' + pers.wr + ' WR', h('br'),
       'Strength: ', h('b', {}, ts === 0 ? 'balanced' : 'offense ' + (SB.offSide(ts) === 'R' ? 'right' : 'left')),
       P.players.length !== 11 ? h('div', { style: { color: 'var(--bad)', fontWeight: 600 } }, P.players.length + ' players on the field - pick a different backfield') : null));
 
     // ---- run concept
     root.appendChild(h('h3', {}, 'Run concept'));
+    if (!P.formation) root.appendChild(h('div', { 'class': 'small muted' }, 'Pick a formation first, then a run concept draws the blocking and the run for you.'));
+    else runConcept();
+    function runConcept() {
     root.appendChild(h('div', { 'class': 'row' }, h('select', { 'data-k': 'concept', onchange: function () { app.conceptId = this.value; renderSide(); } },
       SB.CONCEPT_FAMILIES.map(function (fam) {
         return h('optgroup', { label: fam === 'Misc' ? 'Other (check these)' : fam }, SB.CONCEPTS.filter(function (c) { return c.family === fam; }).map(function (c) {
@@ -141,6 +188,7 @@
     root.appendChild(h('div', { 'class': 'small muted', style: { marginTop: '4px' } },
       c && c.family === 'Misc' ? 'This template is a rough guess - check it against your sheet and fix the lines.' : 'The template is a starting point. Click any player or line to change it.'));
     if (P.concept) root.appendChild(h('div', { 'class': 'info', style: { marginTop: '6px' } }, 'On this card: ', h('b', {}, SB.conceptLabel(P)), P.concept.abbr ? ' (' + P.concept.abbr + ')' : ''));
+    }
 
     // ---- scouting numbers (from the Hudl import)
     if (P.stats && P.stats.line) {
