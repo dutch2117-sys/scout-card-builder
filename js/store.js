@@ -21,7 +21,8 @@
       settings: SB.clone(SB.DEFAULT_SETTINGS),
       opponents: [],        // {id, name}
       plays: [],            // play objects (see CLAUDE.md)
-      scripts: [],          // practice scripts (later)
+      scripts: [],          // practice scripts
+      runbook: [],          // Run Book: the coach's drawing of each run per formation (runbook.js)
       aliases: { formation: {}, play: {} }, // Hudl name -> {f: formation id, bf: backfield id} / run concept id ('' = no card)
       importMap: null,      // our field -> their column header (remembered)
       importDefaults: { backfield: 'gun1_l' },
@@ -150,6 +151,11 @@
       });
       (d.scripts || []).forEach(function (s) {
         if (!store.data.scripts.some(function (x) { return x.id === s.id; })) store.data.scripts.push(s);
+      });
+      (d.runbook || []).forEach(function (t) {
+        var same = store.data.runbook.filter(function (x) { return x.id === t.id; })[0];
+        if (!same) store.data.runbook.push(t);
+        else if ((t.updated || 0) > (same.updated || 0)) store.data.runbook[store.data.runbook.indexOf(same)] = t;
       });
       store.lastMergeCount = added;
     }

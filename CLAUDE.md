@@ -92,6 +92,9 @@ OFF FORM values mostly match sheet names, with typos ("TIGHT BUCH"); also DOUBLE
 - Site opens on a **Home** tab (tiles: Build a play / Import / Library / Practice script, recent cards, weekly steps). Click the brand to go home.
 - **Builder starts blank: only the 5 OL** (`formation: ''`, `backfield: ''`; `SB.formationById('')` returns null, `buildPlayers` makes 5 OL). Picking a formation adds the rest (backfield via `SB.fitBackfield`, default uc1); run concepts appear once a formation is set. A blank card is not saved until it is edited. The last card is no longer reopened at startup (it is in the Library / Home "recent").
 
+- Route number badges are hidden on drawn plays (`state.routeNums === true` to show); numbers stay in the route tray.
+- **Run Book** tab (`js/runbook.js`, `data.runbook`): the coach's own drawing of a run concept per formation, saved per side (`solid` / `flex`, or `any` for balanced formations; the other direction is mirrored). `SB.applyRun(play, conceptId, dir, opts)` uses the drawing if there is one, else `SB.applyConcept`; used by the importer's `makeCard`, the Builder's Run buttons and formation rebuild (`exact: true` = backfield must match). The page lists runs from the scout data that have no drawing yet ("Draw it"), and "Update N cards" redraws cards already built (keeps name, notes, hash, stats). Backups merge Run Book drawings (newer wins).
+
 ## Coach's answers (2026-12-11)
 - **View: offense's point of view** - offense at the bottom, play going toward the TOP of the page. Default `settings.view = 'offense'` (cards, library, print, present). His formation PDF is drawn the other way (backfield above the line), which confirms page-left = offense's right (`sheetView: 'defense'` stays).
 - **EO = End Over, TO = Tackle Over.**

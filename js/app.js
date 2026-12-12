@@ -17,13 +17,14 @@
     SB.$('.brand').addEventListener('click', function () { app.showTab('home'); });
     app.newPlay(true);               // the builder always starts with a blank card (saved cards are in the Library)
     var tabFromUrl = (location.hash || '').slice(1);
-    app.showTab(['builder', 'library', 'import', 'script', 'settings'].indexOf(tabFromUrl) >= 0 ? tabFromUrl : 'home');
+    app.showTab(['builder', 'library', 'runbook', 'import', 'script', 'settings'].indexOf(tabFromUrl) >= 0 ? tabFromUrl : 'home');
     teamLabel();
   }
 
   function teamLabel() { SB.$('#teamLabel').textContent = SB.settings.teamName || ''; }
 
   app.showTab = function (name) {
+    if (app.tab === 'runbook' && name !== 'runbook' && SB.runBookLeaving && !SB.runBookLeaving()) return;
     app.tab = name;
     SB.$$('#tabs button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === name); });
     SB.$$('main > .tab').forEach(function (s) { s.hidden = s.id !== 'tab-' + name; });
@@ -33,6 +34,7 @@
     if (name === 'settings') renderSettings(SB.$('#tab-settings'));
     if (name === 'import') SB.renderImport(SB.$('#tab-import'));
     if (name === 'script') SB.renderScripts(SB.$('#tab-script'));
+    if (name === 'runbook') SB.renderRunBook(SB.$('#tab-runbook'));
     try { history.replaceState(null, '', name === 'home' ? location.pathname : '#' + name); } catch (e) { /* file:// */ }
     window.scrollTo(0, 0);
   };
@@ -50,6 +52,7 @@
         h('p', {}, 'Build scout-team cards from your opponent\'s Hudl breakdown, then print them, show them on the iPad, or script practice.')),
       h('div', { 'class': 'tiles' },
         tile('main', 'Build a play', 'Start a new card from a blank line', function () { app.newPlay(true); app.showTab('builder'); }),
+        tile('', 'Run Book', SB.runbook().length ? SB.runbook().length + ' runs drawn your way' : 'Draw each run once per formation - every card uses it', function () { app.showTab('runbook'); }),
         tile('', 'Import scout data', 'Load a Hudl export, see their tendencies, auto-build cards', function () { app.showTab('import'); }),
         tile('', 'Library', plays.length + ' card' + (plays.length === 1 ? '' : 's') + ', ' + opps.length + ' opponent' + (opps.length === 1 ? '' : 's'), function () { app.showTab('library'); }),
         tile('', 'Practice script', scripts.length ? scripts.length + ' script' + (scripts.length === 1 ? '' : 's') + ' - reps by period' : 'Periods and rep counts from their real tendencies', function () { app.showTab('script'); })),
@@ -177,7 +180,12 @@
       var on = P.concept && P.concept.id === c.id && P.concept.dir === dir;
       return h('button', { 'class': 'btn' + (on ? ' on' : ''), style: { flex: 1, flexDirection: 'column', gap: 0, lineHeight: 1.15, padding: '5px 4px' },
         title: 'Draw ' + c.name + ' to the offense\'s ' + (side === 'R' ? 'right' : 'left'),
-        onclick: function () { change(function () { SB.applyConcept(P, c.id, dir, { stalk: SB.settings.stalk }); }); ed.select(null); } },
+        onclick: function () {
+          var used = false;
+          change(function () { used = SB.applyRun(P, c.id, dir, { stalk: SB.settings.stalk, exact: true }); });
+          ed.select(null);
+          if (used) SB.toast('Drawn from your Run Book');
+        } },
         h('span', {}, 'Run ' + (side === 'R' ? 'right' : 'left')),
         h('span', { 'class': 'small muted' }, [tag, info.abbr].filter(Boolean).join(' · ') || ' '));
     }
@@ -225,7 +233,7 @@
     ed.change(function () {
       fn();
       SB.buildPlayers(P);
-      if (concept) SB.applyConcept(P, concept.id, concept.dir, { stalk: SB.settings.stalk });
+      if (concept) SB.applyRun(P, concept.id, concept.dir, { stalk: SB.settings.stalk, exact: true });
       else P.concept = null;
     });
     if (had && !concept) SB.toast('Lines were cleared for the new formation (Undo to go back)', 3200);
