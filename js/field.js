@@ -244,7 +244,7 @@
       el('line', { x1: b1.x, y1: b1.y, x2: b2.x, y2: b2.y, stroke: col, 'stroke-width': sw + .6, 'stroke-linecap': 'round' }, g);
     }
     // route number badge
-    if (a.routeNum != null && !thumb && state.routeNums !== false) {
+    if (a.routeNum != null && !thumb && state.routeNums === true) {   // off: coach wants clean routes (number stays in the route tray)
       var bpos = last;
       var tb = el('g', {}, g);
       el('circle', { cx: bpos.x + Math.cos(ang) * 17, cy: bpos.y + Math.sin(ang) * 17, r: 7.5, fill: '#111827', stroke: '#fff', 'stroke-width': 1 }, tb);
