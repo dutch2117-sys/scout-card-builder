@@ -97,6 +97,8 @@ OFF FORM values mostly match sheet names, with typos ("TIGHT BUCH"); also DOUBLE
 
 - **Text boxes** on plays: `play.texts = [{id, x, y, text, size:'s'|'m'|'l', pid?}]` (with `pid` x/y are an offset from that player, drawn with a dotted leader line, moves with him). Builder: toolbar **Text** tool (T), or "+ Text" in a player's tray; drag to move, tray has size / tie-to-player / delete; empty boxes vanish on deselect. Drawn on screen, print and present; hidden in thumbnails. `SB.mirrorPlay` flips them.
 
+- **Opponent breakdown panel** (`js/breakdown.js`, right side of the Practice script page, sticky): filters (runs/passes/all, down, distance 1-3/4-6/7+, hash, field: backed up = own -1..-15 / red zone = opp 1-20, formation) + situation chips (3rd & short ...). Lists their plays with counts, avg gain, success and per-formation "+ Formation n" chips (green = card exists, yellow = builds it via `SB.buildScoutCard(opp, play, form)`, grey = pass without a card or unmatched play). "Add to" a period or "+ New period: <situation>"; "Add their top N" splits a rep count by frequency (`SB.apportion`). Hudl YARD LN: negative = their own side.
+
 ## Coach's answers (2026-12-11)
 - **View: offense's point of view** - offense at the bottom, play going toward the TOP of the page. Default `settings.view = 'offense'` (cards, library, print, present). His formation PDF is drawn the other way (backfield above the line), which confirms page-left = offense's right (`sheetView: 'defense'` stays).
 - **EO = End Over, TO = Tackle Over.**

@@ -119,13 +119,18 @@
   /* ================================================================= UI */
   SB.renderScripts = function (r) { root = r || root; draw(); };
 
+  var sideScroll = 0;
   function draw() {
+    var oldSide = root.querySelector('.scr-side');
+    if (oldSide) sideScroll = oldSide.scrollTop;
     root.innerHTML = '';
     var list = scripts();
     if (cur && !getScript(cur)) cur = null;
     if (!cur && list.length) cur = list[0].id;
+    var layout = h('div', { 'class': 'scr-layout' });
+    root.appendChild(layout);
     var wrap = h('div', { 'class': 'scr' });
-    root.appendChild(wrap);
+    layout.appendChild(wrap);
     wrap.appendChild(h('div', { 'class': 'scr-top' },
       h('h2', {}, 'Practice script'),
       list.length ? h('select', { style: { width: 'auto', minWidth: '240px' }, onchange: function () { cur = this.value; draw(); } },
@@ -146,7 +151,23 @@
       wrap.appendChild(h('div', { 'class': 'empty' }, 'No practice scripts yet. Click "+ New script", pick the opponent, then "Fill from their tendencies".'));
       return;
     }
-    editor(wrap, getScript(cur));
+    var s = getScript(cur);
+    editor(wrap, s);
+    // opponent breakdown on the right: filter their snaps, add what they run to a period
+    var side = h('aside', { 'class': 'scr-side' });
+    layout.appendChild(side);
+    SB.renderBreakdown(side, {
+      script: s,
+      add: function (perId, playId, reps) {
+        var per = s.periods.filter(function (p) { return p.id === perId; })[0];
+        if (!per) return;
+        var it = per.items.filter(function (x) { return x.playId === playId; })[0];
+        if (it) it.reps += reps; else per.items.push({ id: SB.uid('it'), playId: playId, reps: reps });
+      },
+      newPeriod: function (name) { var per = { id: SB.uid('per'), name: name, items: [] }; s.periods.push(per); return per; },
+      done: function () { save(s); draw(); }
+    });
+    side.scrollTop = sideScroll;
   }
 
   function editor(wrap, s) {

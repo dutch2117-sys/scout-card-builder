@@ -199,6 +199,9 @@
   function ydLabel(v) { return v == null ? '-' : SB.fmt1(v); }
   function distBucket(d) { return !d ? '' : d <= 3 ? 'short (1-3)' : d <= 6 ? 'medium (4-6)' : 'long (7+)'; }
   var ORD = ['', '1st', '2nd', '3rd', '4th'];
+  SB.snapSuccess = function (x) { return success(x); };
+  SB.snapExplosive = function (x) { return explosive(x); };
+  SB.validSnaps = function (list) { return valid(list); };
 
   SB.runPlayStats = function (allRuns, playName, formName) {
     var pr = allRuns.filter(function (s) { return s.play === playName; });
@@ -228,35 +231,41 @@
       var forms = count(pr, function (s) { return s.form; });
       top(forms).slice(0, perPlay).forEach(function (fn, i) {
         if (i > 0 && forms[fn] < 2) return; // second formation only if they really use it
-        var ps = pr.filter(function (s) { return s.form === fn; });
-        var dirs = count(ps, function (s) { return s.dir; }), strs = count(ps, function (s) { return s.str; }), hs = count(ps, function (s) { return s.hash; });
-        var dir = top(dirs)[0] || 'R', str = top(strs)[0] || '', hash = top(hs)[0] || 'M';
-        var key = oppId + '|' + pn + '|' + fn;
-        var st = SB.runPlayStats(all, pn, fn);
-        var fa = SB.formationAlias(fn), cid = SB.playAlias(pn).c;
-        var stats = {
-          source: 'hudl', key: key, hudlPlay: pn, hudlForm: fn, imported: Date.now(),
-          snaps: st.snaps, playSnaps: st.playSnaps, totalRuns: st.totalRuns, share: st.share,
-          ypc: st.ypc, explosive: st.explosive, success: st.success, dirs: st.dirs, hashes: st.hashes, downs: st.downs
-        };
-        stats.line = SB.statsLine(stats);
-        var existing = SB.store.plays().filter(function (p) { return p.stats && p.stats.key === key; })[0];
-        if (existing) {
-          existing.stats = stats; SB.store.savePlay(existing);
-          made.push({ id: existing.id, name: existing.name, updated: true });
-          return;
-        }
-        var p = makeCard(fa, cid, dir, str, oppId);
-        p.hash = pageHash(hash);
-        p.name = title(pn) + ' ' + (dir === 'L' ? 'Left' : 'Right') + ' - ' + SB.formationName(SB.formationById(fa.f));
-        p.stats = stats;
-        p.tags = ['scout'];
-        SB.store.savePlay(p);
-        made.push({ id: p.id, name: p.name });
+        made.push(SB.buildScoutCard(oppId, pn, fn, all));
       });
     });
     return made;
   };
+
+  /* one card: run play pn from Hudl formation fn (existing card = numbers refreshed). Returns {id, name, updated?} */
+  SB.buildScoutCard = function (oppId, pn, fn, all) {
+    all = all || runs(scout()[oppId].snaps);
+    var ps = all.filter(function (s) { return s.play === pn && s.form === fn; });
+    var dirs = count(ps, function (s) { return s.dir; }), strs = count(ps, function (s) { return s.str; }), hs = count(ps, function (s) { return s.hash; });
+    var dir = top(dirs)[0] || 'R', str = top(strs)[0] || '', hash = top(hs)[0] || 'M';
+    var key = oppId + '|' + pn + '|' + fn;
+    var st = SB.runPlayStats(all, pn, fn);
+    var fa = SB.formationAlias(fn), cid = SB.playAlias(pn).c;
+    var stats = {
+      source: 'hudl', key: key, hudlPlay: pn, hudlForm: fn, imported: Date.now(),
+      snaps: st.snaps, playSnaps: st.playSnaps, totalRuns: st.totalRuns, share: st.share,
+      ypc: st.ypc, explosive: st.explosive, success: st.success, dirs: st.dirs, hashes: st.hashes, downs: st.downs
+    };
+    stats.line = SB.statsLine(stats);
+    var existing = SB.store.plays().filter(function (p) { return p.stats && p.stats.key === key; })[0];
+    if (existing) {
+      existing.stats = stats; SB.store.savePlay(existing);
+      return { id: existing.id, name: existing.name, updated: true };
+    }
+    var p = makeCard(fa, cid, dir, str, oppId);
+    p.hash = pageHash(hash);
+    p.name = title(pn) + ' ' + (dir === 'L' ? 'Left' : 'Right') + ' - ' + SB.formationName(SB.formationById(fa.f));
+    p.stats = stats;
+    p.tags = ['scout'];
+    SB.store.savePlay(p);
+    return { id: p.id, name: p.name };
+  };
+
 
   /* a card in the formation, turned so its strength is where they lined up, concept drawn the way they ran it */
   function makeCard(fa, conceptId, dir, str, oppId) {
