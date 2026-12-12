@@ -362,3 +362,8 @@ ul.built { margin: 6px 0 10px; padding-left: 20px; columns: 2; }
 .bd-bulk { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .bd-bulk input { min-height: 28px; padding: 2px 6px; }
 @media (max-width: 1100px) { .scr-layout { flex-direction: column; } .scr-side { width: 100%; position: static; max-height: none; } }
+.add-period { background: #fff; border: 1px dashed #94a3b8; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.add-period.first { border: 2px dashed #f59e0b; background: #fffbeb; padding: 18px; }
+.add-period .row { display: flex; gap: 8px; align-items: center; }
+.add-period .quick { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.bd-dest.none { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 8px 10px; font-size: 13px; font-weight: 600; }

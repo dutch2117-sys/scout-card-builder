@@ -20,7 +20,7 @@
 
   SB.newScript = function (oppId) {
     var s = { id: SB.uid('scr'), name: '', opponentId: oppId || '', date: new Date().toISOString().slice(0, 10), mix: false, seed: 1,
-      periods: SB.DEFAULT_PERIODS.map(function (p) { return { id: SB.uid('per'), name: p.name, items: [] }; }), created: Date.now(), updated: Date.now() };
+      periods: [], created: Date.now(), updated: Date.now() };
     scripts().unshift(s);
     SB.store.save();
     return s;
@@ -182,29 +182,12 @@
         lab('Opponent', h('select', { onchange: function () { s.opponentId = this.value; ch(); } },
           h('option', { value: '' }, '- any / all cards -'),
           SB.store.opponents().map(function (o) { return h('option', { value: o.id, selected: o.id === s.opponentId }, o.name); }))),
-        lab('Practice date', h('input', { type: 'date', value: s.date || '', onchange: function () { s.date = this.value; ch(); } }))),
-      h('div', { 'class': 'auto' },
-        h('b', {}, 'Fill from their tendencies: '),
-        (function () {
-          var n = h('input', { type: 'number', min: 4, max: 200, value: s.lastTotal || 40, style: { width: '70px' } });
-          return h('span', { style: { display: 'inline-flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' } }, n, 'reps',
-            h('button', { 'class': 'btn primary small', disabled: !oppCards.length, onclick: function () {
-              var has = s.periods.some(function (p) { return p.items.length; });
-              if (has && !confirm('Replace the periods and reps you have now?')) return;
-              s.lastTotal = Math.max(4, +n.value || 40);
-              var got = SB.autoBuildScript(s, s.lastTotal);
-              SB.toast(got ? got + ' reps from ' + oppCards.length + ' cards' : 'No cards for this opponent yet');
-              draw();
-            } }, 'Fill script'));
-        })(),
-        h('div', { 'class': 'small muted' }, oppCards.length
-          ? 'Uses this opponent\'s ' + oppCards.length + ' cards. Plays they run more get more reps. Inside / Outside / Gap periods come from each card\'s run concept; 3rd down uses plays they ran on 3rd down.'
-          : 'No cards for this opponent yet - build them on the Import tab or in the Builder.'))));
+        lab('Practice date', h('input', { type: 'date', value: s.date || '', onchange: function () { s.date = this.value; ch(); } })))));
 
     // ---- toolbar
     var total = reps.length;
     wrap.appendChild(h('div', { 'class': 'scr-bar' },
-      h('b', {}, total + ' reps'), h('span', { 'class': 'muted small' }, s.periods.length + ' periods'),
+      h('b', {}, total + ' reps'), h('span', { 'class': 'muted small' }, s.periods.length + ' period' + (s.periods.length === 1 ? '' : 's')),
       h('label', { 'class': 'chk' }, h('input', { type: 'checkbox', checked: !!s.mix, onchange: function () { s.mix = this.checked; ch(); } }), 'Mix the order inside each period'),
       s.mix ? h('button', { 'class': 'btn small', onclick: function () { s.seed = (s.seed || 1) + 1; ch(); } }, 'Reshuffle') : null,
       h('span', { style: { flex: 1 } }),
@@ -267,11 +250,23 @@
           s.opponentId && others.length ? h('optgroup', { label: 'Other cards' }, others.map(opt)) : null)));
       wrap.appendChild(box);
     });
-    wrap.appendChild(h('button', { 'class': 'btn', onclick: function () {
-      var n = prompt('Name of the new period', 'Short yardage');
-      if (n == null) return;
-      s.periods.push({ id: SB.uid('per'), name: n.trim() || 'Period', items: [] }); ch();
-    } }, '+ Add period'));
+    // ---- add a period (a script starts with none: periods first, then plays)
+    var nameIn = h('input', { type: 'text', placeholder: 'Period name, e.g. Inside run', style: { maxWidth: '280px' },
+      onkeydown: function (e) { if (e.key === 'Enter') addPeriod(this.value); } });
+    function addPeriod(n) {
+      n = String(n || '').trim();
+      if (!n) { nameIn.focus(); return SB.toast('Type a name for the period'); }
+      s.periods.push({ id: SB.uid('per'), name: n, items: [] }); ch();
+    }
+    var empty = !s.periods.length;
+    wrap.appendChild(h('div', { 'class': 'add-period' + (empty ? ' first' : '') },
+      empty ? h('div', {}, h('b', {}, 'Start by adding a period.'), ' Then add plays to it from the breakdown on the right or the "+ Add a card" list.') : null,
+      h('div', { 'class': 'row' }, nameIn, h('button', { 'class': 'btn primary', onclick: function () { addPeriod(nameIn.value); } }, '+ Add period')),
+      h('div', { 'class': 'quick' }, h('span', { 'class': 'small muted' }, 'Quick names:'),
+        ['Inside run', 'Outside run', 'Gap / Power', '1st & 10', '3rd & short', '3rd & long', 'Short yardage', 'Red zone', 'Team'].map(function (n) {
+          return h('button', { 'class': 'chip', onclick: function () { addPeriod(n); } }, n);
+        }))));
+    if (empty) setTimeout(function () { nameIn.focus(); }, 0);
   }
 
   function printCards(s, reps) {

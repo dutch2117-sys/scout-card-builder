@@ -91,7 +91,7 @@
     var all = SB.validSnaps(sc.snaps);
     if (F.form && !all.some(function (x) { return x.form === F.form; })) F.form = '';
     var list = all.filter(pass);
-    function set(o) { Object.keys(o).forEach(function (k) { F[k] = o[k]; }); target = ''; SB.renderBreakdown(box, api); }
+    function set(o) { Object.keys(o).forEach(function (k) { F[k] = o[k]; }); SB.renderBreakdown(box, api); }
     function seg(key, opts) {
       return h('span', { 'class': 'seg' }, opts.map(function (o) {
         return h('button', { 'class': 'btn small' + (F[key] === o[0] ? ' on' : ''), onclick: function () { var x = {}; x[key] = o[0]; set(x); } }, o[1]);
@@ -126,20 +126,18 @@
     if (!list.length) { box.appendChild(h('div', { 'class': 'small muted' }, 'No snaps match. Loosen a filter.')); return; }
 
     // ---- where to add
-    var name = filterName();
-    if (target && target !== '__new' && !s.periods.some(function (p) { return p.id === target; })) target = '';
-    if (!target) target = name ? '__new' : (s.periods[0] || {}).id || '__new';
-    var tsel = h('select', { onchange: function () { target = this.value; } },
-      s.periods.map(function (p) { return h('option', { value: p.id, selected: p.id === target }, p.name); }),
-      h('option', { value: '__new', selected: target === '__new' || (!target && name) }, '+ New period' + (name ? ': ' + name : '')));
-    tsel.value = target;
-    function dest() {
-      if (target !== '__new' && s.periods.some(function (p) { return p.id === target; })) return target;
-      var per = api.newPeriod(name || 'Situation');
-      target = per.id;
-      return per.id;
+    // plays go into a period the coach made (add one on the left first)
+    var noPer = !s.periods.length;
+    if (target && !s.periods.some(function (p) { return p.id === target; })) target = '';
+    if (!target && !noPer) target = s.periods[s.periods.length - 1].id;   // newest period
+    function dest() { return target; }
+    if (noPer) box.appendChild(h('div', { 'class': 'bd-dest none' }, 'Add a period on the left first, then add these plays to it.'));
+    else {
+      var tsel = h('select', { onchange: function () { target = this.value; } },
+        s.periods.map(function (p) { return h('option', { value: p.id, selected: p.id === target }, p.name); }));
+      tsel.value = target;
+      box.appendChild(h('div', { 'class': 'bd-dest' }, h('span', { 'class': 'small' }, 'Add to'), tsel));
     }
-    box.appendChild(h('div', { 'class': 'bd-dest' }, h('span', { 'class': 'small' }, 'Add to'), tsel));
 
     // ---- plays they run
     var byPlay = count(list, function (x) { return x.play; });
@@ -157,7 +155,8 @@
         h('div', { 'class': 'l2' }, ftop.slice(0, 4).map(function (fn) {
           var st = canCard(oppId, pn, fn, type);
           var tip = st === 'have' ? 'Add this card to the period' : st === 'build' ? 'Build the card and add it' : st === 'pass' ? 'Make a card for this pass in the Builder first' : 'Match this play to a run concept on the Import tab first';
-          return h('button', { 'class': 'chip add ' + st, title: tip, disabled: st === 'pass' || st === 'nomatch', onclick: function () {
+          if (noPer) tip = 'Add a period first';
+          return h('button', { 'class': 'chip add ' + st, title: tip, disabled: noPer || st === 'pass' || st === 'nomatch', onclick: function () {
             var p = cardFor(oppId, pn, fn, type);
             if (!p) return SB.toast('No card for that play yet');
             api.add(dest(), p.id, 1);
@@ -178,7 +177,7 @@
     if (addable.length) {
       var repsIn = h('input', { type: 'number', min: 1, max: 60, value: bulkReps, style: { width: '64px' }, onchange: function () { bulkReps = Math.max(1, +this.value || 1); } });
       box.appendChild(h('div', { 'class': 'bd-bulk' },
-        h('button', { 'class': 'btn primary small', onclick: function () {
+        h('button', { 'class': 'btn primary small', disabled: noPer, title: noPer ? 'Add a period first' : '', onclick: function () {
           var reps = SB.apportion(addable.map(function (x) { return x.n; }), bulkReps, 0);
           var per = dest(), n = 0;
           addable.forEach(function (x, i) {
