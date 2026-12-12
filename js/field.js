@@ -151,6 +151,12 @@
     var pg = el('g', { 'class': 'players' }, svg);
     play.players.forEach(function (p) { self.drawPlayer(pg, p, th, state, thumb); });
 
+    // ---- coach's text boxes (on top of everything)
+    if (!thumb && play.texts && play.texts.length) {
+      var tg = el('g', { 'class': 'texts' }, svg);
+      play.texts.forEach(function (t) { self.drawText(tg, t, byId, th, state); });
+    }
+
     // ---- selection handles
     if (state.handles && state.selAssign) {
       var sa = play.assignments.filter(function (x) { return x.id === state.selAssign; })[0];
@@ -170,6 +176,47 @@
       }
     }
     return svg;
+  };
+
+  /* text box: t {id, x, y, text, size:'s'|'m'|'l', pid?}. With pid, x/y are an offset from that player (moves with him). */
+  var TEXT_SIZES = { s: 10.5, m: 13, l: 17 };
+  SB.textPos = function (play, t) {
+    var p = t.pid && SB.getPlayer(play, t.pid);
+    return p ? { x: p.x + t.x, y: p.y + t.y } : { x: t.x, y: t.y };
+  };
+  SB.wrapText = function (s, n) {
+    var out = [];
+    String(s || '').split('\n').forEach(function (line) {
+      var words = line.split(/\s+/), cur = '';
+      words.forEach(function (w) {
+        if (cur && (cur + ' ' + w).length > n) { out.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w;
+      });
+      out.push(cur);
+    });
+    return out;
+  };
+  Field.prototype.drawText = function (parent, t, byId, th, state) {
+    var p = t.pid && byId[t.pid];
+    var w = p ? { x: p.x + t.x, y: p.y + t.y } : { x: t.x, y: t.y };
+    var s = this.toScreen(w.x, w.y);
+    var fs = TEXT_SIZES[t.size] || TEXT_SIZES.m;
+    var lines = SB.wrapText(t.text || 'Text', t.size === 'l' ? 18 : 26);
+    var maxLen = Math.max.apply(null, lines.map(function (l) { return l.length; }).concat([1]));
+    var bw = maxLen * fs * 0.56 + 12, lh = fs * 1.22, bh = lines.length * lh + 8;
+    var sel = state.selText === t.id;
+    var g = el('g', { 'data-text': t.id, 'class': 'tbox', style: 'cursor:move' }, parent);
+    if (p) {   // thin leader line from the player to the box
+      var ps = this.toScreen(p.x, p.y);
+      el('line', { x1: ps.x, y1: ps.y, x2: s.x, y2: s.y, stroke: th.ink, 'stroke-width': 1, 'stroke-dasharray': '2 3', opacity: .7 }, g);
+    }
+    el('rect', { x: s.x - bw / 2, y: s.y - bh / 2, width: bw, height: bh, rx: 4,
+      fill: th.bwPlayers ? '#ffffff' : 'rgba(255,255,255,.94)', stroke: sel ? '#eab308' : (th.bg === '#ffffff' ? '#111827' : 'rgba(0,0,0,.35)'),
+      'stroke-width': sel ? 3 : 1.2 }, g);
+    var txt = el('text', { x: s.x, y: s.y - bh / 2 + 4 + fs * 0.95, 'text-anchor': 'middle', 'font-size': fs, 'font-weight': 600, fill: '#111827', 'font-family': 'system-ui,sans-serif', 'pointer-events': 'none' }, g);
+    lines.forEach(function (l, i) {
+      var sp = el('tspan', { x: s.x, dy: i ? lh : 0 }, txt);
+      sp.textContent = l || ' ';
+    });
   };
 
   Field.prototype.playerRadius = function (p) { return p.type === 'OL' ? 9.6 : 10.6; };
@@ -273,6 +320,7 @@
     var mx = 0;
     (play.players || []).forEach(function (p) { mx = Math.max(mx, Math.abs(p.x)); });
     (play.assignments || []).forEach(function (a) { a.pts.forEach(function (q) { mx = Math.max(mx, Math.abs(q.x)); }); });
+    (play.texts || []).forEach(function (t) { mx = Math.max(mx, Math.abs(SB.textPos(play, t).x) + 2.5); });
     var half = Math.ceil(SB.clamp(mx + 2.5, 12, SB.VIEW.xmax));
     return { xmin: -half, xmax: half, ymin: ymin, ymax: SB.DEPTHS[play.depth] || SB.DEPTHS.run };
   };

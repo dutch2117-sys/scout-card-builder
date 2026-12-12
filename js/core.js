@@ -89,6 +89,7 @@
       depth: opts.depth || 'run',
       players: [],
       assignments: [],
+      texts: [],
       concept: null,
       notes: '',
       tags: [],
@@ -236,6 +237,7 @@
   SB.mirrorPlay = function (play) {
     play.players.forEach(function (p) { p.x = SB.round(-p.x, 2); });
     play.assignments.forEach(function (a) { a.pts.forEach(function (pt) { pt.x = SB.round(-pt.x, 2); }); });
+    (play.texts || []).forEach(function (t) { t.x = SB.round(-t.x, 2); });
     play.hash = play.hash === 'L' ? 'R' : play.hash === 'R' ? 'L' : play.hash;
     if (play.concept && play.concept.dir) play.concept.dir = -play.concept.dir;
     // swap which backfield side variant, if any

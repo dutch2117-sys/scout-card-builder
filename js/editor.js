@@ -75,8 +75,22 @@
     this.restore(this.redoStack.pop());
   };
   Editor.prototype.fixSel = function () {
+    if (this.sel.tid && !this.text(this.sel.tid)) this.sel.tid = null;
     if (this.sel.aid && !this.assign(this.sel.aid)) this.sel.aid = null;
     if (this.sel.pid && !this.player(this.sel.pid)) this.sel.pid = null;
+  };
+  Editor.prototype.text = function (id) { return (this.play.texts || []).filter(function (t) { return t.id === id; })[0]; };
+  /* add a text box at world point w, or tied to player pid (sits just below him on screen and moves with him) */
+  Editor.prototype.addText = function (w, pid) {
+    var self = this, t = { id: SB.uid('t'), text: '', size: 'm' };
+    if (pid) {
+      t.pid = pid; t.x = 0; t.y = SB.settings.view === 'offense' ? -2.2 : 2.2;
+    } else { t.x = SB.round(w.x, 2); t.y = SB.round(w.y, 2); }
+    this.change(function () { if (!this.play.texts) this.play.texts = []; this.play.texts.push(t); });
+    this.tool = 'select';
+    this.sel = { pid: null, aid: null, tid: t.id };
+    this.renderAll();
+    setTimeout(function () { var ta = self.trayEl.querySelector('textarea'); if (ta) ta.focus(); }, 30);
   };
   Editor.prototype.player = function (id) { return SB.getPlayer(this.play, id); };
   Editor.prototype.assign = function (id) { return this.play.assignments.filter(function (a) { return a.id === id; })[0]; };
@@ -89,7 +103,9 @@
     if (kind) this.drawKind = kind;
     this.wrap.classList.toggle('drawing', t === 'draw');
     this.renderToolbar(); this.renderTray();
+    this.wrap.classList.toggle('texting', t === 'text');
     if (t === 'draw') SB.toast('Drawing ' + KIND_NAMES[this.drawKind].toLowerCase() + ': press on a player and drag');
+    if (t === 'text') SB.toast('Click the field to place a text box (click a player to tie it to him)');
   };
   /* +1 / -1: which world direction is "screen right" */
   Editor.prototype.screenRight = function () { return SB.settings.view === 'offense' ? -1 : 1; };
@@ -99,7 +115,7 @@
   Editor.prototype.render = function () {
     if (!this.play) return;
     this.field.draw(this.play, {
-      theme: 'field', view: SB.settings.view, selPlayer: this.sel.pid, selAssign: this.sel.aid,
+      theme: 'field', view: SB.settings.view, selPlayer: this.sel.pid, selAssign: this.sel.aid, selText: this.sel.tid,
       handles: this.tool === 'select', preview: this.preview, box: this.lockBox
     });
   };
@@ -122,11 +138,26 @@
     e.preventDefault();
     var t = e.target, w = this.field.clientToWorld(e.clientX, e.clientY);
     var hi = attr(t, 'data-handle'), mi = attr(t, 'data-mid'), haid = attr(t, 'data-aid');
-    var pid = attr(t, 'data-player'), aid = attr(t, 'data-assign');
+    var pid = attr(t, 'data-player'), aid = attr(t, 'data-assign'), tid = attr(t, 'data-text');
+    // an empty text box goes away when you click somewhere else
+    var prevT = this.sel.tid && this.text(this.sel.tid);
+    if (prevT && !String(prevT.text || '').trim() && tid !== prevT.id) this.play.texts.splice(this.play.texts.indexOf(prevT), 1);
     try { this.field.svg.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
     this.lockBox = this.field.V;
     var before = this.snap();
 
+    if (this.tool === 'text' && !tid) {
+      this.lockBox = null;
+      this.addText(w, pid);
+      return;
+    }
+    if (tid) {
+      var tx = this.text(tid);
+      this.sel = { pid: null, aid: null, tid: tid };
+      this.drag = { type: 'text', tid: tid, start: w, orig: { x: tx.x, y: tx.y }, before: before };
+      this.render(); this.renderTray();
+      return;
+    }
     if (this.tool === 'draw') {
       var from = pid || this.sel.pid;
       if (!from) { SB.toast('Start the line on a player'); this.lockBox = null; return; }
@@ -184,6 +215,9 @@
       var p = this.player(d.pid);
       p.x = SB.round(d.orig.x + dx, 2); p.y = SB.round(d.orig.y + dy, 2);
       d.lines.forEach(function (l) { l.a.pts = l.pts.map(function (q) { return { x: SB.round(q.x + dx, 2), y: SB.round(q.y + dy, 2) }; }); });
+    } else if (d.type === 'text') {
+      var tt = this.text(d.tid);
+      tt.x = SB.round(d.orig.x + snap(w.x - d.start.x), 2); tt.y = SB.round(d.orig.y + snap(w.y - d.start.y), 2);
     } else if (d.type === 'line') {
       var ddx = snap(w.x - d.start.x), ddy = snap(w.y - d.start.y);
       this.assign(d.aid).pts = d.pts.map(function (q) { return { x: SB.round(q.x + ddx, 2), y: SB.round(q.y + ddy, 2) }; });
@@ -231,7 +265,8 @@
     if (mod && (k === 'y' || k === 'Y')) { e.preventDefault(); this.redo(); return; }
     if (mod) return;
     if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); this.deleteSel(); }
-    else if (k === 'Escape') { if (this.tool === 'draw') this.setTool('select'); else this.select(null); }
+    else if (k === 'Escape') { if (this.tool !== 'select') this.setTool('select'); else this.select(null); }
+    else if (k === 't' || k === 'T') this.setTool(this.tool === 'text' ? 'select' : 'text');
     else if (k === 'd' || k === 'D') this.setTool(this.tool === 'draw' ? 'select' : 'draw');
     else if (k === 'v' || k === 'V') this.setTool('select');
   };
@@ -239,6 +274,11 @@
 
   Editor.prototype.deleteSel = function () {
     var s = this.sel;
+    if (s.tid) {
+      this.change(function () { this.play.texts = this.play.texts.filter(function (t) { return t.id !== s.tid; }); });
+      this.sel.tid = null; this.renderAll();
+      return;
+    }
     if (s.aid) {
       this.change(function () { this.play.assignments = this.play.assignments.filter(function (a) { return a.id !== s.aid; }); });
     } else if (s.pid) {
@@ -263,6 +303,7 @@
     function setHash(v) { self.change(function () { P.hash = v; }, true); }
     tb.appendChild(b('Select / move', 'Click players and lines, drag to move (V)', function () { self.setTool('select'); }, this.tool === 'select'));
     tb.appendChild(b('Draw', 'Draw a line from a player (D)', function () { self.setTool('draw'); }, this.tool === 'draw'));
+    tb.appendChild(b('Text', 'Add a text box: click the field, or click a player to tie it to him (T)', function () { self.setTool(self.tool === 'text' ? 'select' : 'text'); }, this.tool === 'text'));
     tb.appendChild(h('select', { title: 'What kind of line the draw tool makes', onchange: function () { self.drawKind = this.value; if (self.tool !== 'draw') self.setTool('draw'); } },
       Object.keys(KIND_NAMES).map(function (k) { return h('option', { value: k, selected: k === self.drawKind }, KIND_NAMES[k]); })));
     tb.appendChild(h('label', { 'class': 'chk', title: 'Round off hand-drawn lines' },
@@ -302,14 +343,49 @@
     T.innerHTML = '';
     var a = this.sel.aid && this.assign(this.sel.aid);
     var p = this.sel.pid && this.player(this.sel.pid);
+    var tx = this.sel.tid && this.text(this.sel.tid);
+    if (tx) return this.trayText(T, tx);
     if (a) return this.trayLine(T, a);
     if (p) return this.trayPlayer(T, p);
     T.appendChild(h('div', { 'class': 'hint', html:
-      this.tool === 'draw'
+      this.tool === 'text'
+        ? '<b>Text tool:</b> click anywhere on the field to place a text box, or click a player to tie the box to him (it moves when he moves). Press <kbd>Esc</kbd> when done.'
+        : this.tool === 'draw'
         ? '<b>Draw tool:</b> press on a player and drag to draw his line. Lift to finish. Press <kbd>Esc</kbd> or click <b>Select / move</b> when done.'
         : '<b>Click a player</b> to give him a route, block or QB action. <b>Drag a player</b> to move him (his lines move too). ' +
           '<b>Click a line</b> to change it: drag the yellow dots, click a small dot to add a bend. ' +
           '<kbd>Delete</kbd> removes the selected line. <kbd>Ctrl/Cmd+Z</kbd> undo.' }));
+  };
+
+  /* tray for a selected text box */
+  Editor.prototype.trayText = function (T, t) {
+    var self = this, before = null;
+    var owner = t.pid && this.player(t.pid);
+    var ta = h('textarea', { rows: 3, placeholder: 'Type what you want: "Jet motion on first sound, mesh with QB"...', value: t.text || '',
+      style: { width: '100%', minHeight: '64px', fontSize: '15px' },
+      onfocus: function () { before = self.snap(); },
+      oninput: function () { t.text = this.value; self.render(); },
+      onchange: function () { if (before) { self.commit(before); before = self.snap(); } } });
+    T.appendChild(h('div', { 'class': 'head' },
+      h('span', { 'class': 'title' }, 'Text box' + (owner ? ' - tied to ' + (owner.label || owner.type) : '')),
+      h('span', { 'class': 'small muted' }, 'Size'),
+      h('span', { 'class': 'seg' }, [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']].map(function (z) {
+        return h('button', { 'class': 'btn small' + ((t.size || 'm') === z[0] ? ' on' : ''), onclick: function () { self.change(function () { t.size = z[0]; }, true); } }, z[1]);
+      })),
+      h('select', { title: 'Tie the box to a player so it moves with him', style: { width: 'auto', minHeight: '28px', padding: '2px 6px' }, onchange: function () {
+        var v = this.value, pos = SB.textPos(self.play, t);
+        self.change(function () {
+          if (v) { var pl = self.player(v); t.pid = v; t.x = SB.round(pos.x - pl.x, 2); t.y = SB.round(pos.y - pl.y, 2); }
+          else { delete t.pid; t.x = SB.round(pos.x, 2); t.y = SB.round(pos.y, 2); }
+        }, true);
+      } }, h('option', { value: '' }, 'Not tied to a player'),
+        this.play.players.filter(function (p) { return p.type !== 'OL'; }).map(function (p) {
+          return h('option', { value: p.id, selected: p.id === t.pid }, 'Tied to ' + (p.label || p.type));
+        })),
+      h('button', { 'class': 'btn small warn', onclick: function () { self.deleteSel(); } }, 'Delete box'),
+      h('button', { 'class': 'btn small', onclick: function () { if (!t.text) { self.deleteSel(); } else self.select(null); } }, 'Done')));
+    T.appendChild(ta);
+    T.appendChild(h('div', { 'class': 'small muted', style: { marginTop: '4px' } }, 'Drag the box on the field to move it. Press Enter for a new line. Empty boxes are removed when you click Done.'));
   };
 
   function playerTitle(p) { return (p.label ? p.label + ' - ' : '') + (SB.TYPES[p.type] ? SB.TYPES[p.type].name : p.type); }
@@ -325,6 +401,7 @@
         onchange: function () { var v = this.value; self.change(function () { p.type = v; SB.relabel(self.play, true); }, true); } },
         ['WR', 'TE', 'RB', 'FB'].map(function (t) { return h('option', { value: t, selected: p.type === t }, SB.TYPES[t].name); })) : null,
       this.drawButtons(p),
+      h('button', { 'class': 'btn small', title: 'Write exactly what he does (moves with him)', onclick: function () { self.addText(null, p.id); } }, '+ Text'),
       h('button', { 'class': 'btn small warn', onclick: function () { self.deleteSel(); } }, 'Clear his lines'),
       h('button', { 'class': 'btn small', onclick: function () { self.select(null); } }, 'Done'));
     T.appendChild(head);

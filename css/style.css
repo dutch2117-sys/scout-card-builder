@@ -325,3 +325,5 @@ ul.built { margin: 6px 0 10px; padding-left: 20px; columns: 2; }
 .home .tiles { grid-template-columns: repeat(5, 1fr); }
 @media (max-width: 1000px) { .home .tiles { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 800px) { .home .tiles { grid-template-columns: 1fr 1fr; } }
+.field-wrap.texting svg, .field-wrap.texting svg .player { cursor: text !important; }
+.tbox:hover rect { stroke-width: 2; }

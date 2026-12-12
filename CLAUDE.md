@@ -95,6 +95,8 @@ OFF FORM values mostly match sheet names, with typos ("TIGHT BUCH"); also DOUBLE
 - Route number badges are hidden on drawn plays (`state.routeNums === true` to show); numbers stay in the route tray.
 - **Run Book** tab (`js/runbook.js`, `data.runbook`): the coach's own drawing of a run concept per formation, saved per side (`solid` / `flex`, or `any` for balanced formations; the other direction is mirrored). `SB.applyRun(play, conceptId, dir, opts)` uses the drawing if there is one, else `SB.applyConcept`; used by the importer's `makeCard`, the Builder's Run buttons and formation rebuild (`exact: true` = backfield must match). The page lists runs from the scout data that have no drawing yet ("Draw it"), and "Update N cards" redraws cards already built (keeps name, notes, hash, stats). Backups merge Run Book drawings (newer wins).
 
+- **Text boxes** on plays: `play.texts = [{id, x, y, text, size:'s'|'m'|'l', pid?}]` (with `pid` x/y are an offset from that player, drawn with a dotted leader line, moves with him). Builder: toolbar **Text** tool (T), or "+ Text" in a player's tray; drag to move, tray has size / tie-to-player / delete; empty boxes vanish on deselect. Drawn on screen, print and present; hidden in thumbnails. `SB.mirrorPlay` flips them.
+
 ## Coach's answers (2026-12-11)
 - **View: offense's point of view** - offense at the bottom, play going toward the TOP of the page. Default `settings.view = 'offense'` (cards, library, print, present). His formation PDF is drawn the other way (backfield above the line), which confirms page-left = offense's right (`sheetView: 'defense'` stays).
 - **EO = End Over, TO = Tackle Over.**
