@@ -73,7 +73,7 @@
     var t = L.filter(function (x) { return x.concept === d.concept.id && x.formation === d.formation && x.side === d.side && x.backfield === d.backfield; })[0];
     if (!t) { t = { id: SB.uid('rb') }; L.push(t); }
     t.concept = d.concept.id; t.formation = d.formation; t.backfield = d.backfield; t.side = d.side; t.dir = d.concept.dir;
-    t.players = SB.clone(d.players); t.assignments = SB.clone(d.assignments); t.depth = d.depth; t.updated = Date.now();
+    t.players = SB.clone(d.players); t.assignments = SB.clone(d.assignments); t.depth = d.depth; t.updated = Date.now(); delete t.edited;
     SB.store.save(true);
     return t;
   }

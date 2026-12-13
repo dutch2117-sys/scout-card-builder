@@ -2,11 +2,14 @@
 (function (SB) {
   'use strict';
   var h = SB.h;
-  var F = { opp: '', concept: '', formation: '', q: '' };
+  var F = { opp: '', concept: '', formation: '', q: '', need: '' };
+  var FOLDER = null;   // null = Library home, an opponent id, '_none' (cards with no opponent), '_all'
+  var G = { group: 'type', sort: 'most' };
   var SEL = {};   // selected card ids
 
   function matches(p) {
-    if (F.opp && p.opponentId !== F.opp) return false;
+    if (F.opp === '_none' ? !!p.opponentId : (F.opp && p.opponentId !== F.opp)) return false;
+    if (F.need === 'routes' && !needsRoutes(p)) return false;
     if (F.concept && (!p.concept || p.concept.id !== F.concept)) return false;
     if (F.formation && p.formation !== F.formation) return false;
     if (F.q) {
@@ -17,20 +20,174 @@
     return true;
   }
 
-  SB.libraryFilter = function (f) { Object.assign(F, { opp: '', concept: '', formation: '', q: '' }, f || {}); };
+  SB.libraryFilter = function (f) {
+    Object.assign(F, { opp: '', concept: '', formation: '', q: '', need: '' }, f || {});
+    FOLDER = F.opp || null; VIEW = 'cards';
+  };
+
+  /* ---------------- shelves, badges, coverage ---------------- */
+  var SHELVES = ['Inside run', 'Outside run', 'Gap / Power', 'QB runs & option', 'Pass', 'Other'];
+  function isPass(p) {
+    return (p.stats && p.stats.type === 'pass') || (p.tags || []).indexOf('pass') >= 0 ||
+      (!p.concept && (p.assignments || []).some(function (a) { return a.kind === 'route'; }));
+  }
+  function needsRoutes(p) { return isPass(p) && !(p.assignments || []).some(function (a) { return a.kind === 'route'; }); }
+  function shelfOf(p) {
+    if (isPass(p)) return 'Pass';
+    var c = p.concept && SB.conceptById(p.concept.id);
+    if (!c) return 'Other';
+    if (c.qbRun || /option|read/i.test(c.id + ' ' + c.name)) return 'QB runs & option';
+    return { Inside: 'Inside run', Outside: 'Outside run', Gap: 'Gap / Power' }[c.family] || 'Other';
+  }
+  function scriptReps() {
+    var m = {};
+    (SB.store.data.scripts || []).forEach(function (s) { (s.periods || []).forEach(function (pd) { (pd.items || []).forEach(function (it) { m[it.playId] = (m[it.playId] || 0) + (+it.reps || 0); }); }); });
+    return m;
+  }
+  function ago(t) {
+    if (!t) return '';
+    var d = (Date.now() - t) / 864e5;
+    return d < 1 ? 'today' : d < 2 ? 'yesterday' : d < 14 ? Math.floor(d) + ' days ago' : new Date(t).toLocaleDateString();
+  }
+  function snapsOf(oid) { var sc = (SB.store.data.scout || {})[oid]; return sc && sc.snaps ? sc.snaps.filter(function (s) { return !s.penalty; }) : []; }
+  /* how well our cards cover an opponent's scout data */
+  function coverage(oid) {
+    var snaps = snapsOf(oid), rows = {};
+    snaps.forEach(function (s) {
+      if (s.type !== 'run' && s.type !== 'pass') return;
+      var k = s.type + '|' + s.play + '|' + s.form;
+      (rows[k] = rows[k] || { type: s.type, pn: s.play, fn: s.form, n: 0 }).n++;
+    });
+    var out = { total: 0, covered: 0, combos: 0, have: 0, build: 0, nomatch: 0 };
+    Object.keys(rows).forEach(function (k) {
+      var r = rows[k], st = SB.canCard(oid, r.pn, r.fn, r.type);
+      out.combos++; out.total += r.n;
+      if (st === 'have') { out.have++; out.covered += r.n; }
+      else if (st === 'build' || st === 'buildpass') out.build++;
+      else if (r.type === 'run' && st === 'nomatch') out.nomatch++;
+    });
+    out.forms = SB.formationsToDraw ? SB.formationsToDraw(snaps).length : 0;
+    return out;
+  }
+  function thisWeek() {
+    var opps = SB.store.opponents();
+    if (SB.settings.thisWeek && opps.some(function (o) { return o.id === SB.settings.thisWeek; })) return SB.settings.thisWeek;
+    // otherwise the opponent with the newest activity (cards or scout import)
+    var best = '', bt = 0;
+    opps.forEach(function (o) {
+      var t = lastActivity(o.id);
+      if (t > bt) { bt = t; best = o.id; }
+    });
+    return best;
+  }
+  function lastActivity(oid) {
+    var t = 0, sc = (SB.store.data.scout || {})[oid];
+    if (sc && sc.imported) t = sc.imported;
+    SB.store.plays().forEach(function (p) { if (p.opponentId === oid && (p.updated || 0) > t) t = p.updated; });
+    return t;
+  }
+
+  /* "this week" banner: where an opponent stands and what is left to do */
+  function weekBanner(oid, root, big) {
+    var opp = SB.store.opponents().filter(function (o) { return o.id === oid; })[0];
+    if (!opp) return null;
+    var cards = SB.store.plays().filter(function (p) { return p.opponentId === oid; });
+    var cov = snapsOf(oid).length ? coverage(oid) : null;
+    var routes = cards.filter(needsRoutes).length;
+    var scripts = (SB.store.data.scripts || []).filter(function (s) { return s.opponentId === oid; });
+    function go(fn) { return function () { fn(); SB.renderLibrary(root); window.scrollTo(0, 0); }; }
+    var steps = [];
+    if (cov && cov.build) steps.push(h('button', { 'class': 'btn small', onclick: go(function () { FOLDER = oid; VIEW = 'check'; }) }, cov.build + ' of their plays still need a card'));
+    if (routes) steps.push(h('button', { 'class': 'btn small', onclick: go(function () { FOLDER = oid; VIEW = 'cards'; F.need = 'routes'; }) }, routes + (routes === 1 ? ' pass card still needs routes' : ' pass cards still need routes')));
+    if (cov && cov.forms) steps.push(h('button', { 'class': 'btn small', onclick: function () { SB.app.showTab('formations'); } }, cov.forms + ' formation' + (cov.forms === 1 ? '' : 's') + ' to draw'));
+    if (cov && cov.nomatch) steps.push(h('button', { 'class': 'btn small', onclick: function () { SB.app.showTab('import'); } }, cov.nomatch + ' run' + (cov.nomatch === 1 ? '' : 's') + ' not matched to a concept'));
+    if (!scripts.length) steps.push(h('button', { 'class': 'btn small', onclick: function () { SB.app.showTab('script'); } }, 'No practice script yet'));
+    if (!cov) steps.push(h('button', { 'class': 'btn small', onclick: function () { SB.app.showTab('import'); } }, 'Load their Hudl export'));
+    return h('div', { 'class': 'week-banner' + (big ? ' big' : '') },
+      h('div', { 'class': 'wb-head' },
+        h('span', { 'class': 'badge-week' }, oid === thisWeek() ? 'This week' : 'Opponent'),
+        h('b', { 'class': 'wb-name' }, big ? opp.name : 'Where this opponent stands'),
+        big ? h('button', { 'class': 'btn small primary', onclick: go(function () { FOLDER = oid; VIEW = 'cards'; }) }, 'Open their cards') : null),
+      h('div', { 'class': 'wb-kpis' },
+        kpi(cards.length, 'cards'),
+        cov ? kpi(SB.pct(cov.covered, cov.total) + '%', 'of their plays covered') : null,
+        cov ? kpi(cov.have + ' / ' + cov.combos, 'play + formation combos') : null,
+        kpi(scripts.length, 'practice script' + (scripts.length === 1 ? '' : 's'))),
+      steps.length ? h('div', { 'class': 'wb-steps' }, h('span', { 'class': 'small muted' }, 'Still to do:'), steps)
+        : h('div', { 'class': 'wb-steps small' }, '✓ Every play they ran has a card.'));
+  }
+  function kpi(v, l) { return h('div', { 'class': 'k' }, h('b', {}, v), h('span', {}, l)); }
+
+  /* ---------------- Library home: one folder per opponent ---------------- */
+  function renderHome(root) {
+    var plays = SB.store.plays(), opps = SB.store.opponents(), wk = thisWeek();
+    root.appendChild(h('div', { 'class': 'lib-filters' },
+      h('h2', { style: { margin: '0 12px 0 0' } }, 'Library'),
+      h('input', { type: 'search', placeholder: 'Search every card...', oninput: function () {
+        F.q = this.value; FOLDER = '_all'; F.opp = '';
+        SB.renderLibrary(root);
+        var s = root.querySelector('input[type=search]'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
+      } }),
+      h('button', { 'class': 'btn primary', onclick: function () { SB.app.newPlay(); } }, '+ New card')));
+    if (wk) root.appendChild(weekBanner(wk, root, true));
+    var tiles = h('div', { 'class': 'folders' });
+    var order = opps.slice().sort(function (a, b) { return (b.id === wk) - (a.id === wk) || lastActivity(b.id) - lastActivity(a.id); });
+    order.forEach(function (o) {
+      var cards = plays.filter(function (p) { return p.opponentId === o.id; });
+      var hasScout = snapsOf(o.id).length;
+      var cov = hasScout ? coverage(o.id) : null;
+      tiles.appendChild(folderTile(o.name, cards, [
+        cards.length + ' card' + (cards.length === 1 ? '' : 's'),
+        cov ? SB.pct(cov.covered, cov.total) + '% of their plays covered' : 'no scout data',
+        lastActivity(o.id) ? 'updated ' + ago(lastActivity(o.id)) : ''
+      ], o.id === wk, function () { FOLDER = o.id; VIEW = 'cards'; SB.renderLibrary(root); window.scrollTo(0, 0); },
+      o.id === wk ? null : function () { SB.settings.thisWeek = o.id; SB.store.save(); SB.renderLibrary(root); }));
+    });
+    var mine = plays.filter(function (p) { return !p.opponentId; });
+    if (mine.length) tiles.appendChild(folderTile('Our cards (no opponent)', mine, [mine.length + ' card' + (mine.length === 1 ? '' : 's')], false,
+      function () { FOLDER = '_none'; VIEW = 'cards'; SB.renderLibrary(root); }));
+    tiles.appendChild(folderTile('All cards', plays, [plays.length + ' card' + (plays.length === 1 ? '' : 's') + ' · every opponent'], false,
+      function () { FOLDER = '_all'; VIEW = 'cards'; SB.renderLibrary(root); }));
+    root.appendChild(h('h3', {}, 'Opponents'));
+    if (!plays.length && !opps.length) root.appendChild(h('p', { 'class': 'muted' }, 'No cards yet. Load an opponent\'s Hudl export on the Import tab, or build a card on the Builder tab.'));
+    root.appendChild(tiles);
+  }
+  function folderTile(name, cards, lines, isWeek, open, makeWeek) {
+    var top = cards.slice().sort(function (a, b) { return ((b.stats && b.stats.playSnaps) || 0) - ((a.stats && a.stats.playSnaps) || 0) || (b.updated || 0) - (a.updated || 0); }).slice(0, 3);
+    return h('div', { 'class': 'folder' + (isWeek ? ' week' : '') },
+      h('div', { 'class': 'f-thumbs', onclick: open, title: 'Open' }, top.length ? top.map(function (p) {
+        return h('div', { 'class': 'f-th' }, SB.renderPlaySvg(p, { theme: 'light', thumb: true, view: SB.settings.view }));
+      }) : h('div', { 'class': 'f-empty small muted' }, 'No cards yet')),
+      h('div', { 'class': 'f-meta' },
+        h('div', { 'class': 'nm' }, name, isWeek ? h('span', { 'class': 'badge-week' }, 'This week') : null),
+        lines.filter(Boolean).map(function (l) { return h('div', { 'class': 'sub' }, l); })),
+      h('div', { 'class': 'acts' },
+        h('button', { 'class': 'btn small primary', onclick: open }, 'Open'),
+        makeWeek ? h('button', { 'class': 'btn small', title: 'Pin this opponent at the top of the Library', onclick: makeWeek }, 'Make this week') : null));
+  }
 
   var VIEW = 'cards';            // 'cards' | 'check' (their plays vs. our cards)
   SB.libraryView = function (v) { VIEW = v; };
   function viewTabs(root) {
     return h('div', { 'class': 'seg lib-view' },
-      h('button', { 'class': 'btn' + (VIEW === 'cards' ? ' on' : ''), onclick: function () { VIEW = 'cards'; SB.renderLibrary(root); } }, 'Our cards'),
+      h('button', { 'class': 'btn' + (VIEW === 'cards' ? ' on' : ''), onclick: function () { VIEW = 'cards'; SB.renderLibrary(root); } }, 'Cards'),
       h('button', { 'class': 'btn' + (VIEW === 'check' ? ' on' : ''), onclick: function () { VIEW = 'check'; SB.renderLibrary(root); } }, 'Their plays - do we have a card?'));
   }
 
   SB.renderLibrary = function (root) {
     root.innerHTML = '';
-    root.appendChild(viewTabs(root));
-    if (VIEW === 'check') return renderCheck(root);
+    if (FOLDER === null) { VIEW = 'cards'; return renderHome(root); }
+    var isOpp = FOLDER !== '_all' && FOLDER !== '_none';
+    var hasScout = isOpp && snapsOf(FOLDER).length;
+    F.opp = FOLDER === '_all' ? F.opp : FOLDER;
+    var title = FOLDER === '_all' ? 'All cards' : FOLDER === '_none' ? 'Our cards (no opponent)' : SB.store.opponentName(FOLDER);
+    root.appendChild(h('div', { 'class': 'lib-crumbs' },
+      h('button', { 'class': 'btn small', onclick: function () { FOLDER = null; F.q = ''; F.need = ''; F.concept = ''; F.formation = ''; SB.renderLibrary(root); window.scrollTo(0, 0); } }, '◀ Library'),
+      h('h2', {}, title),
+      hasScout ? viewTabs(root) : null));
+    if (VIEW === 'check' && hasScout) { C.opp = FOLDER; return renderCheck(root); }
+    VIEW = 'cards';
+    if (isOpp) { var wb = weekBanner(FOLDER, root, false); if (wb) root.appendChild(wb); }
     var all = SB.store.plays();
     var used = { f: {}, c: {} };
     all.forEach(function (p) { used.f[p.formation] = 1; if (p.concept) used.c[p.concept.id] = 1; });
@@ -41,13 +198,22 @@
         opts.map(function (o) { return h('option', { value: o[0], selected: F[key] === o[0] }, o[1]); }));
     }
     root.appendChild(h('div', { 'class': 'lib-filters' },
-      h('h2', { style: { margin: '0 12px 0 0' } }, 'Library'),
       h('input', { type: 'search', placeholder: 'Search name, tag, notes...', value: F.q, oninput: function () { F.q = this.value; draw(); } }),
-      sel('opp', 'All opponents', SB.store.opponents().map(function (o) { return [o.id, o.name]; })),
+      FOLDER === '_all' ? sel('opp', 'All opponents', SB.store.opponents().map(function (o) { return [o.id, o.name]; })) : null,
       sel('concept', 'All concepts', SB.CONCEPTS.filter(function (c) { return used.c[c.id]; }).map(function (c) { return [c.id, c.name]; })),
       sel('formation', 'All formations', SB.FORMATIONS.filter(function (f) { return used.f[f.id]; }).map(function (f) { return [f.id, SB.formationName(f)]; })),
       h('button', { 'class': 'btn primary', onclick: function () { SB.app.newPlay(); } }, '+ New card')));
-    var grid = h('div', { 'class': 'cards' });
+    function gseg(key, opts) {
+      return h('span', { 'class': 'seg' }, opts.map(function (o) {
+        return h('button', { 'class': 'btn small' + (G[key] === o[0] ? ' on' : ''), onclick: function () { G[key] = o[0]; SB.renderLibrary(root); } }, o[1]);
+      }));
+    }
+    root.appendChild(h('div', { 'class': 'lib-filters small' },
+      h('span', {}, 'Group by'), gseg('group', [['type', 'Run type'], ['formation', 'Formation'], ['none', 'No groups']]),
+      h('span', { style: { marginLeft: '10px' } }, 'Sort'), gseg('sort', [['most', 'Their most-run first'], ['recent', 'Recently changed'], ['name', 'Name']]),
+      F.need === 'routes' ? h('button', { 'class': 'btn small on', title: 'Show every card again', onclick: function () { F.need = ''; SB.renderLibrary(root); } }, 'Only pass cards that need routes ✕') : null));
+    var grid = h('div', { 'class': 'shelves' });
+    var REPS = scriptReps();
     var count = h('div', { 'class': 'small muted', style: { marginBottom: '8px' } });
     var acts = h('div', { 'class': 'lib-actions' });
     root.appendChild(acts);
@@ -81,8 +247,32 @@
           'No cards yet. Build one on the Builder tab - it saves itself as soon as you draw something.'));
         return;
       }
+      if (!list.length) grid.appendChild(h('div', { 'class': 'empty' }, 'No cards match.'));
+      var freq = function (p) { return (p.stats && (p.stats.playSnaps || p.stats.snaps)) || 0; };
+      list.sort(G.sort === 'recent' ? function (a, b) { return (b.updated || 0) - (a.updated || 0); }
+        : G.sort === 'name' ? function (a, b) { return (a.name || SB.autoName(a)).localeCompare(b.name || SB.autoName(b)); }
+        : function (a, b) { return freq(b) - freq(a) || ((b.stats && b.stats.snaps) || 0) - ((a.stats && a.stats.snaps) || 0) || (b.updated || 0) - (a.updated || 0); });
+      var groups = {}, keys = [];
       list.forEach(function (p) {
+        var k = G.group === 'type' ? shelfOf(p) : G.group === 'formation' ? (SB.formationById(p.formation) ? SB.formationName(SB.formationById(p.formation)) : 'No formation') : '';
+        if (!groups[k]) { groups[k] = []; keys.push(k); }
+        groups[k].push(p);
+      });
+      if (G.group === 'type') keys.sort(function (a, b) { return SHELVES.indexOf(a) - SHELVES.indexOf(b); });
+      if (G.group === 'formation') keys.sort(function (a, b) { return groups[b].length - groups[a].length || a.localeCompare(b); });
+      keys.forEach(function (k) {
+        var shelf = h('div', { 'class': 'cards' });
+        if (k) grid.appendChild(h('h3', { 'class': 'shelf-head' }, k, h('span', { 'class': 'muted small' }, ' ' + groups[k].length)));
+        grid.appendChild(shelf);
+        groups[k].forEach(function (p) { cardTile(p, shelf); });
+      });
+    }
+    function cardTile(p, grid) {
         var f = SB.formationById(p.formation);
+        var badges = [];
+        if (needsRoutes(p)) badges.push(h('span', { 'class': 'bdg warn' }, 'Needs routes'));
+        if (REPS[p.id]) badges.push(h('span', { 'class': 'bdg ok' }, 'In a script · ' + REPS[p.id] + ' rep' + (REPS[p.id] === 1 ? '' : 's')));
+        if (p.stats && p.edited) badges.push(h('span', { 'class': 'bdg' }, 'Edited'));
         var svg = SB.renderPlaySvg(p, { theme: 'light', thumb: true, view: SB.settings.view });
         grid.appendChild(h('div', { 'class': 'card' },
           h('div', { 'class': 'thumb', title: 'Open in the builder', onclick: function () { SB.app.openPlay(p.id); } }, svg,
@@ -90,6 +280,7 @@
               onclick: function (e) { e.stopPropagation(); if (this.checked) SEL[p.id] = 1; else delete SEL[p.id]; drawActs(); } })),
           h('div', { 'class': 'meta' },
             h('div', { 'class': 'nm' }, p.name || SB.autoName(p)),
+            badges.length ? h('div', { 'class': 'bdgs' }, badges) : null,
             h('div', { 'class': 'sub' }, [SB.store.opponentName(p.opponentId), f && SB.formationName(f), SB.personnel(p).code + ' pers'].filter(Boolean).join(' · ')),
             p.stats && p.stats.line ? h('div', { 'class': 'sub stat' }, p.stats.playSnaps + (p.stats.type === 'pass' ? ' passes (' : ' runs (') + p.stats.share + '%)' + (p.stats.ypc != null ? ' \u00b7 ' + SB.fmt1(p.stats.ypc) + ' YPC' : '') + ' \u00b7 ' + p.stats.snaps + 'x from ' + p.stats.hudlForm) : null,
             (p.tags || []).length ? h('div', { 'class': 'sub' }, '#' + p.tags.join(' #')) : null,
@@ -103,7 +294,6 @@
               if (!confirm('Delete "' + (p.name || SB.autoName(p)) + '"? This cannot be undone.')) return;
               SB.store.deletePlay(p.id); delete SEL[p.id]; SB.app.onDeleted(p.id); draw();
             } }, 'Delete'))));
-      });
     }
     draw();
   };
@@ -137,7 +327,7 @@
       }));
     }
     box.appendChild(h('div', { 'class': 'lib-filters' },
-      h('select', { onchange: function () { C.opp = this.value; redraw(); } }, opps.map(function (o) { return h('option', { value: o.id, selected: o.id === C.opp }, o.name); })),
+      h('select', { onchange: function () { C.opp = this.value; if (FOLDER && FOLDER !== '_all' && FOLDER !== '_none') FOLDER = this.value; redraw(); } }, opps.map(function (o) { return h('option', { value: o.id, selected: o.id === C.opp }, o.name); })),
       seg('type', [['all', 'Runs & passes'], ['run', 'Runs'], ['pass', 'Passes']])));
 
     var snaps = SB.validSnaps(scout[C.opp].snaps).filter(function (s) { return (s.type === 'run' || s.type === 'pass') && s.play && s.form; });

@@ -153,6 +153,7 @@
   /* cards save themselves on every change */
   function autosave() {
     lastEdit = Date.now();
+    if (app.play.stats) app.play.edited = true;   // Library badge: changed by hand after it was built
     SB.store.savePlay(app.play);
     try { localStorage.setItem(CUR_KEY, app.play.id); } catch (e) { /* ignore */ }
   }
