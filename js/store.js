@@ -14,6 +14,8 @@
     printColor: 'bw',       // printed cards: 'bw' (coach's choice) | 'color'. The screen is always in color.
     stalk: true,
     defense: 'base',        // front put on new cards: 'base' | 'tiger' | '' (none) - defense.js            // concepts draw receiver stalk blocks
+    colorRun: '#dc2626',    // ball carrier's path (solid 'run' lines); '' = the player's color
+    colorMotion: '#f59e0b', // motion lines; '' = the player's color
     routeNames: {}          // custom names for route numbers, e.g. {6: 'Square-in'}
   };
 

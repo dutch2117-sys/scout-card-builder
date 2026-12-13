@@ -662,6 +662,15 @@
       h('button', { 'class': 'btn small', title: 'Mirror this line around the player (in <-> out)', onclick: function () {
         set(function () { a.pts.forEach(function (q) { q.x = SB.round(2 * p.x - q.x, 2); }); });
       } }, 'Flip in/out')));
+    var kindCol = SB.lineColor(Object.assign({}, a, { color: '' }));
+    T.appendChild(h('div', { 'class': 'chips line-colors' },
+      h('span', { 'class': 'small' }, 'Color'),
+      h('button', { 'class': 'btn small' + (!a.color ? ' on' : ''), title: kindCol ? 'The color set in Settings for this kind of line' : 'The player\'s color',
+        onclick: function () { set(function () { delete a.color; }); } }, kindCol ? 'Standard' : 'Auto'),
+      SB.LINE_COLORS.map(function (c) {
+        return h('button', { 'class': 'swatch' + (a.color === c[0] ? ' on' : ''), title: c[1], style: { background: c[0] },
+          onclick: function () { set(function () { a.color = c[0]; }); } });
+      })));
     T.appendChild(h('div', { 'class': 'hint' }, 'Drag the yellow dots to reshape. Click a small dot to add a bend. Drag the line itself to move it.'));
   };
 

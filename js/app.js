@@ -406,6 +406,19 @@
       return h('select', { onchange: function () { S[key] = this.value; save(); if (after) after(); } },
         opts.map(function (o) { return h('option', { value: o[0], selected: S[key] === o[0] }, o[1]); }));
     }
+    function colorPick(key) {
+      var box = h('span', { 'class': 'chips line-colors' });
+      function draw() {
+        box.innerHTML = '';
+        box.appendChild(h('button', { 'class': 'btn small' + (!S[key] ? ' on' : ''), onclick: function () { S[key] = ''; save(); draw(); } }, 'Player\'s color'));
+        SB.LINE_COLORS.forEach(function (c) {
+          box.appendChild(h('button', { 'class': 'swatch' + (S[key] === c[0] ? ' on' : ''), title: c[1], style: { background: c[0] },
+            onclick: function () { S[key] = c[0]; save(); draw(); } }));
+        });
+      }
+      draw();
+      return box;
+    }
     root.appendChild(teamSection(root));
     root.appendChild(h('div', { 'class': 'form' },
       h('h2', {}, 'Team name & display'),
@@ -417,7 +430,9 @@
       }), 'Decides which tackle is LT/RT, which receiver is X/Z, and how "Right/Left" from Hudl is placed.'),
       field('Defense on new cards', select('defense', [['base', 'Base'], ['tiger', 'Tiger'], ['', 'No defense']]),
         'Cards you already have keep what they show. Change any card in the Builder under Defense.'),
-      field('Print color', select('printColor', [['bw', 'Black & white'], ['color', 'Color']])),
+      field('Ball carrier\'s path', colorPick('colorRun'), 'Solid run lines (the ball carrier). Any line can still get its own color in the Builder.'),
+      field('Motion', colorPick('colorMotion')),
+      field('Print color', select('printColor', [['bw', 'Black & white'], ['color', 'Color']]), 'Black & white prints every line black; pick Color to print the line colors.'),
       field('Printed page', select('orientation', [['landscape', 'Landscape (sideways) - one card per page'], ['portrait', 'Portrait (tall) - one card per page']]))));
 
     var team = SB.cloud && SB.cloud.isTeam();

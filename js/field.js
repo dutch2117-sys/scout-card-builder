@@ -10,6 +10,18 @@
     bw: { bg: '#ffffff', stripe: '#ffffff', line: '#d4d4d4', hash: '#8a8a8a', side: '#555555', los: '#000000', text: '#777777', run: '#000000', block: '#000000', halo: 'rgba(255,255,255,.9)', ink: '#000000', bwPlayers: true }
   };
 
+  /* basic line colors (editor tray + Settings) */
+  SB.LINE_COLORS = [['#111827', 'Black'], ['#ffffff', 'White'], ['#dc2626', 'Red'], ['#f97316', 'Orange'], ['#f59e0b', 'Gold'],
+    ['#16a34a', 'Green'], ['#2563eb', 'Blue'], ['#7c3aed', 'Purple']];
+  /* the color a line asks for: its own, else the set color for its kind (ball carrier's path, motion), else '' (automatic) */
+  SB.lineColor = function (a) {
+    if (a.color) return a.color;
+    var S = SB.settings || {};
+    if (a.kind === 'run' && !a.dash && a.end !== 'block') return S.colorRun || '';
+    if (a.kind === 'motion') return S.colorMotion || '';
+    return '';
+  };
+
   function el(tag, attrs, parent) {
     var e = document.createElementNS(NS, tag);
     if (attrs) Object.keys(attrs).forEach(function (k) { if (attrs[k] != null) e.setAttribute(k, attrs[k]); });
@@ -277,6 +289,8 @@
     else col = isBlock ? th.block : (a.kind === 'ball' ? '#fde68a' : T.fill === '#ffffff' ? '#f8fafc' : T.fill);
     if (th.bg === '#ffffff' && !th.run && !isBlock && a.kind !== 'ball') col = darken(T.fill);
     if (th.bg === '#ffffff' && !th.run && !isBlock && a.kind !== 'ball' && p.type === 'QB') col = '#374151'; // white QB -> dark line on paper
+    var want = th.run ? '' : SB.lineColor(a);   // black & white printing stays black
+    if (want) col = (th.bg === '#ffffff' && want.toLowerCase() === '#ffffff') ? '#111827' : want;
     var sw = a.thin ? 1.8 : (th.bg === '#ffffff' ? 2.6 : 3);
     var poly = (a.smooth && pts.length > 2) ? SB.sampleSmooth(pts, 10) : pts;
     var R = this.playerRadius(p) + 1.5;
