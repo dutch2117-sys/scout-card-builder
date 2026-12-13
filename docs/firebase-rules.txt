@@ -1,0 +1,24 @@
+rules_version = '2';
+// Scout Card Builder - Firestore security rules (paste into Firebase console > Firestore Database > Rules).
+// Replace HEAD-COACH-EMAIL with the Google email the head coach signs in with (lower case).
+// Only coaches on the team list (Settings > Team playbook) can read or change anything.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function email() { return request.auth.token.email.lower(); }
+    function hasTeam() { return exists(/databases/$(database)/documents/team/config); }
+    function team() { return get(/databases/$(database)/documents/team/config).data; }
+    function isHead() {
+      return signedIn() && (email() == 'HEAD-COACH-EMAIL' || (hasTeam() && email() in team().admins));
+    }
+    function isCoach() { return isHead() || (signedIn() && hasTeam() && email() in team().coaches); }
+
+    match /team/{doc} {
+      allow read: if isCoach();
+      allow write: if isHead();
+    }
+    match /{kind}/{id} {
+      allow read, write: if kind != 'team' && isCoach();
+    }
+  }
+}

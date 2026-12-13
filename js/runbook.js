@@ -300,5 +300,6 @@
     renderSide();
   }
 
+  SB.runBookEditing = function () { return !!R.draft; };
   SB.runBookLeaving = function () { return !(R.draft && R.dirty) || confirm('Leave without saving this Run Book drawing?'); };
 })(window.SB = window.SB || {});

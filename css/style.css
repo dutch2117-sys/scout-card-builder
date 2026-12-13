@@ -367,3 +367,21 @@ ul.built { margin: 6px 0 10px; padding-left: 20px; columns: 2; }
 .add-period .row { display: flex; gap: 8px; align-items: center; }
 .add-period .quick { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
 .bd-dest.none { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 8px 10px; font-size: 13px; font-weight: 600; }
+
+/* ---------- team playbook (cloud.js) ---------- */
+.cloud-pill {
+  margin-left: auto; flex: none; border: 1px solid #475569; background: var(--navy2); color: #e2e8f0;
+  border-radius: 999px; padding: 6px 12px; font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap;
+}
+.cloud-pill.ok { border-color: #16a34a; color: #bbf7d0; }
+.cloud-pill.busy { border-color: var(--accent); color: var(--accent); }
+.cloud-pill.out { background: var(--accent); color: var(--navy); border-color: var(--accent); }
+.cloud-pill.bad { border-color: #dc2626; color: #fecaca; }
+.team-box h3 { margin: 16px 0 6px; font-size: 15px; }
+.team-list { list-style: none; padding: 0; margin: 0 0 8px; }
+.team-list li { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid #e2e8f0; }
+.team-list li button { margin-left: auto; }
+.warnbox { background: #fef3c7; border: 1px solid #f59e0b; border-radius: 6px; padding: 8px 10px; }
+.trash-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px solid #e2e8f0; }
+.trash-row button { margin-left: auto; }
+.card .meta .sub.by { color: #64748b; font-style: italic; }

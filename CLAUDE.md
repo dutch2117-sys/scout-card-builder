@@ -124,3 +124,9 @@ OFF FORM values mostly match sheet names, with typos ("TIGHT BUCH"); also DOUBLE
 - Do not commit or push unless he asks. When he is ready, create a GitHub repo, push, and turn on Pages (Settings > Pages > deploy from branch `main`, root).
 - Keep football vocabulary the same as his sheets (solid / flex, Lead, Power O, Counter OF, Crunch, etc.). Concept abbreviations from his sheet are in `concepts.js` (`LDSL`, `LDFX`, `PWRSL`, `PWROP`, `CTROF`, `CTROFO`, `ZNSL`, `ZNFX`, `STR`, `STRFX`...).
 - Solid = run toward the tight end / strength side; flex = away (`SB.tightSide`).
+
+- **Team playbook (Firebase)** - `js/cloud.js` + `js/firebase-config.js` (`SB.FIREBASE_CONFIG`, null = off) + `docs/firebase-rules.txt` (Firestore rules; HEAD-COACH-EMAIL placeholder, the coach pastes them in the console).
+  Google sign-in; only emails on `team/config {admins, coaches}` can read/write (head coach adds them in Settings > Team playbook). Free Spark plan, no billing.
+  Signed in: `SB.store` switches to the team cache (`scoutCardBuilder.team.v1`); the browser's own cards stay under `scoutCardBuilder.v1` ("Copy to the team playbook" merges them up).
+  Sync = diff on every `store.save` (`store.onSave`) per item (plays, scripts, runbook, opponents, scout, shared aliases/importMap/importDefaults) against a hash map of what the cloud has (`scoutCardBuilder.team.synced`); docs `{j: JSON, u, by}`; live `onSnapshot` listeners, unsent local edits win; deletes go to `trash` (Settings > Recently deleted > Restore). `SB.app.refresh(c)` redraws the open tab (waits while typing; the open card reloads unless edited in the last 4 s). Plays get `createdBy` / `updatedBy` (Library shows "by ...").
+  Tested with an in-memory stand-in backend (`cloud.attach(backend)`), not yet against real Firebase.

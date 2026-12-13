@@ -2,7 +2,8 @@
 (function (SB) {
   'use strict';
 
-  var KEY = 'scoutCardBuilder.v1';
+  var LOCAL_KEY = 'scoutCardBuilder.v1';      // this browser's own cards
+  var KEY = LOCAL_KEY;                        // switches to the team cache when signed in (cloud.js)
 
   SB.DEFAULT_SETTINGS = {
     teamName: '',
@@ -44,6 +45,27 @@
     return store.data;
   };
 
+  /* switch between this browser's own data and the team playbook cache (cloud.js).
+     Settings (view, print color ...) belong to the device and come along. */
+  store.LOCAL_KEY = LOCAL_KEY;
+  store.key = function () { return KEY; };
+  store.useKey = function (key) {
+    if (key === KEY) return;
+    store.save(true);
+    var s = store.data.settings;
+    KEY = key;
+    store.data = blank();
+    store.load();
+    store.data.settings = s; SB.settings = s;
+    store.save(true);
+  };
+  store.readKey = function (key) {
+    try { var raw = localStorage.getItem(key); return raw ? normalize(JSON.parse(raw)) : null; } catch (e) { return null; }
+  };
+  store.normalize = function (d) { return normalize(d); };
+  store.setKey = function (key) { KEY = key; };   // before load(), at startup only
+  store.blank = blank;
+
   function normalize(d) {
     var b = blank();
     d = d || {};
@@ -67,6 +89,7 @@
         store.lastError = e;
         SB.toast('Could not save - browser storage is full. Download a backup in Settings.', 5000);
       }
+      if (store.onSave) try { store.onSave(); } catch (e2) { console.warn(e2); }   // team sync (cloud.js)
     }
     if (now) go(); else saveT = setTimeout(go, 250);
   };

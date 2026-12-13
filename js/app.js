@@ -7,6 +7,7 @@
 
   /* ---------------- startup ---------------- */
   function start() {
+    if (SB.cloud) SB.cloud.init();   // may switch the store to the team playbook cache before it loads
     SB.store.load();
     app.editor = new SB.Editor({
       wrap: SB.$('#fieldWrap'), tray: SB.$('#tray'), toolbar: SB.$('#toolbar'),
@@ -15,6 +16,10 @@
     });
     SB.$$('#tabs button').forEach(function (b) { b.addEventListener('click', function () { app.showTab(b.getAttribute('data-tab')); }); });
     SB.$('.brand').addEventListener('click', function () { app.showTab('home'); });
+    SB.$('#cloudBtn').addEventListener('click', function () {
+      if (SB.cloud.state === 'signedOut') SB.cloud.signIn(); else app.showTab('settings');
+    });
+    SB.cloud && SB.cloud.updatePill();
     app.newPlay(true);               // the builder always starts with a blank card (saved cards are in the Library)
     var tabFromUrl = (location.hash || '').slice(1);
     app.showTab(['builder', 'library', 'runbook', 'import', 'script', 'settings'].indexOf(tabFromUrl) >= 0 ? tabFromUrl : 'home');
@@ -22,6 +27,37 @@
   }
 
   function teamLabel() { SB.$('#teamLabel').textContent = SB.settings.teamName || ''; }
+
+  /* another coach changed something (cloud.js), or the store switched between team / this computer */
+  var lastEdit = 0, refreshWaiting = null;
+  app.refresh = function (c) {
+    if (c.switched) {                      // different data set: start a fresh card
+      if (app.play && !SB.store.getPlay(app.play.id)) app.newPlay(true);
+      teamLabel();
+    } else if (app.play && c.plays[app.play.id]) {
+      var p = SB.store.getPlay(app.play.id);
+      if (!p) SB.toast('Another coach deleted the card you have open. It will be saved again if you keep editing.', 6000);
+      else if (Date.now() - lastEdit > 4000) { setPlay(SB.clone(p)); app.editor.render(); }
+    }
+    var who = Object.keys(c.by || {});
+    if (who.length && !c.switched) SB.toast('Updated by ' + who.join(', '), 2500);
+    redrawTab(c);
+  };
+  function redrawTab(c) {
+    var a = document.activeElement, t = app.tab;
+    // don't pull the page out from under someone typing
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox' && a.closest('main')) {
+      if (!refreshWaiting) { refreshWaiting = c; a.addEventListener('blur', function () { var w = refreshWaiting; refreshWaiting = null; setTimeout(function () { redrawTab(w); }, 50); }, { once: true }); }
+      return;
+    }
+    if (t === 'home') renderHome(SB.$('#tab-home'));
+    else if (t === 'library') SB.renderLibrary(SB.$('#tab-library'));
+    else if (t === 'settings') renderSettings(SB.$('#tab-settings'));
+    else if (t === 'script') SB.renderScripts(SB.$('#tab-script'));
+    else if (t === 'runbook' && !SB.runBookEditing()) SB.renderRunBook(SB.$('#tab-runbook'));
+    else if (t === 'builder') renderSide();
+    else if (t === 'import' && c.switched) SB.renderImport(SB.$('#tab-import'));
+  }
 
   app.showTab = function (name) {
     if (app.tab === 'runbook' && name !== 'runbook' && SB.runBookLeaving && !SB.runBookLeaving()) return;
@@ -110,6 +146,7 @@
 
   /* cards save themselves on every change */
   function autosave() {
+    lastEdit = Date.now();
     SB.store.savePlay(app.play);
     try { localStorage.setItem(CUR_KEY, app.play.id); } catch (e) { /* ignore */ }
   }
@@ -239,6 +276,103 @@
     if (had && !concept) SB.toast('Lines were cleared for the new formation (Undo to go back)', 3200);
   }
 
+  /* ---------------- team playbook (cloud.js) ---------------- */
+  function teamSection(root) {
+    var C = SB.cloud, box = h('div', { 'class': 'form team-box' }, h('h2', {}, 'Team playbook (shared with your staff)'));
+    function p(t, cls) { box.appendChild(h('p', { 'class': cls || 'small' }, t)); }
+    function btns() { box.appendChild(h('div', { 'class': 'row', style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' } }, [].slice.call(arguments))); }
+    var st = C ? C.state : 'off';
+    if (st === 'off') {
+      p(SB.FIREBASE_CONFIG ? 'Open the site from its web address (not a file on this computer) to use the team playbook.'
+        : 'Sharing between coaches is not switched on for this site yet. Cards stay in this browser.', 'small muted');
+      return box;
+    }
+    if (st === 'signedOut') {
+      p('Sign in with Google to work in the team playbook. Every coach on the team list sees the same cards, scripts, Run Book and scout data, and changes show up on everyone\'s screen within seconds.');
+      btns(h('button', { 'class': 'btn primary', onclick: function () { C.signIn(); } }, 'Sign in with Google'));
+      return box;
+    }
+    if (st === 'denied') {
+      p('You are signed in as ' + C.user.email + ', but that email is not on the team list yet. Ask the head coach to add it here in Settings, then reload the page.', 'small warnbox');
+      btns(h('button', { 'class': 'btn', onclick: function () { C.signOut(); } }, 'Sign out / use another account'));
+      return box;
+    }
+    if (st === 'error') {
+      p('Can\'t reach the team playbook right now (no internet?). You are seeing the cards last saved on this computer. Reload the page when you are back online.', 'small warnbox');
+      return box;
+    }
+    if (st !== 'ready') { p('Connecting to the team playbook...', 'small muted'); return box; }
+
+    p('Signed in as ' + (C.user.name ? C.user.name + ' (' + C.user.email + ')' : C.user.email) + (C.role === 'head' ? ' - head coach' : ' - coach') + '. Everything you build is saved to the team playbook.');
+    btns(h('button', { 'class': 'btn', onclick: function () { C.signOut(); } }, 'Sign out'));
+
+    var lc = C.localCounts();
+    if (lc.plays || lc.scripts || lc.runbook) {
+      box.appendChild(h('h3', {}, 'Cards made on this computer before signing in'));
+      p([lc.plays && lc.plays + ' card' + (lc.plays === 1 ? '' : 's'), lc.scripts && lc.scripts + ' script' + (lc.scripts === 1 ? '' : 's'), lc.runbook && lc.runbook + ' Run Book drawing' + (lc.runbook === 1 ? '' : 's')].filter(Boolean).join(', ') +
+        ' saved in this browser only (made before you signed in). Copy them into the team playbook so the staff can see them.', 'small muted');
+      btns(h('button', { 'class': 'btn primary', onclick: function () {
+        var n = C.copyLocalToTeam();
+        SB.toast(n ? 'Copied ' + n + ' card' + (n === 1 ? '' : 's') + ' to the team playbook' : 'Everything was already in the team playbook');
+        renderSettings(root);
+      } }, 'Copy to the team playbook'));
+    }
+
+    // team list
+    var T = C.team || { admins: [], coaches: [] };
+    box.appendChild(h('h3', {}, 'Coaches on the team list'));
+    var list = h('ul', { 'class': 'team-list' });
+    function row(email, head) {
+      list.appendChild(h('li', {}, h('span', {}, email), h('span', { 'class': 'muted small' }, head ? ' head coach' : ''),
+        C.role === 'head' && email !== C.user.email ? h('button', { 'class': 'btn small', onclick: function () {
+          if (!confirm('Remove ' + email + ' from the team list? They will no longer see or change the team\'s cards.')) return;
+          var n = { admins: (T.admins || []).filter(function (x) { return x !== email; }), coaches: (T.coaches || []).filter(function (x) { return x !== email; }) };
+          C.setTeamList(n).then(function () { SB.toast('Removed ' + email); }, function (e) { alert('Could not change the list: ' + (e.code || e.message)); });
+        } }, 'Remove') : null));
+    }
+    (T.admins || []).forEach(function (e) { row(e, true); });
+    (T.coaches || []).forEach(function (e) { if ((T.admins || []).indexOf(e) < 0) row(e, false); });
+    box.appendChild(list);
+    if (C.role === 'head') {
+      var inp = h('input', { type: 'email', placeholder: 'coach@school.org (the Google account they sign in with)', style: { flex: '1', minWidth: '240px' } });
+      var asHead = h('input', { type: 'checkbox' });
+      function add() {
+        var e = inp.value.trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { alert('Type the coach\'s full email address.'); return; }
+        var n = { admins: (T.admins || []).slice(), coaches: (T.coaches || []).slice() };
+        if (asHead.checked) { if (n.admins.indexOf(e) < 0) n.admins.push(e); }
+        else if (n.coaches.indexOf(e) < 0 && n.admins.indexOf(e) < 0) n.coaches.push(e);
+        C.setTeamList(n).then(function () { SB.toast('Added ' + e + ' - they can sign in now'); }, function (er) { alert('Could not change the list: ' + (er.code || er.message)); });
+      }
+      inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') add(); });
+      btns(inp, h('button', { 'class': 'btn primary', onclick: add }, '+ Add coach'));
+      btns(h('label', { 'class': 'small' }, asHead, ' Also lets them add and remove coaches (head coach)'));
+    } else p('Only a head coach can add or remove coaches.', 'small muted');
+
+    // recently deleted
+    box.appendChild(h('h3', {}, 'Recently deleted'));
+    var tr = h('div', {}, h('button', { 'class': 'btn small', onclick: function () {
+      tr.innerHTML = 'Loading...';
+      C.trashList().then(function (items) {
+        tr.innerHTML = '';
+        if (!items.length) { tr.appendChild(h('p', { 'class': 'small muted' }, 'Nothing deleted yet.')); return; }
+        var names = { plays: 'Card', scripts: 'Script', runbook: 'Run Book' };
+        items.forEach(function (t) {
+          var v; try { v = JSON.parse(t.j); } catch (e) { return; }
+          var nm = t.kind === 'plays' ? (v.name || SB.autoName(v)) : t.kind === 'runbook' ? ((SB.conceptById(v.concept) || {}).name || v.concept) + ' - ' + ((SB.formationById(v.formation) || {}).name || '') : (v.name || 'Script');
+          var line = h('div', { 'class': 'trash-row' },
+            h('span', {}, h('b', {}, names[t.kind] + ': '), nm, h('span', { 'class': 'muted small' }, '  deleted by ' + (t.by || '?') + ', ' + new Date(t.u).toLocaleString())),
+            h('button', { 'class': 'btn small', onclick: function () {
+              C.restore(t).then(function () { SB.toast('Restored ' + nm); line.remove(); });
+            } }, 'Restore'));
+          tr.appendChild(line);
+        });
+      }, function (e) { tr.textContent = 'Could not load: ' + (e.code || e.message); });
+    } }, 'Show recently deleted cards, scripts and drawings'));
+    box.appendChild(tr);
+    return box;
+  }
+
   /* ---------------- settings ---------------- */
   function renderSettings(root) {
     var S = SB.settings;
@@ -251,8 +385,9 @@
       return h('select', { onchange: function () { S[key] = this.value; save(); if (after) after(); } },
         opts.map(function (o) { return h('option', { value: o[0], selected: S[key] === o[0] }, o[1]); }));
     }
+    root.appendChild(teamSection(root));
     root.appendChild(h('div', { 'class': 'form' },
-      h('h2', {}, 'Team'),
+      h('h2', {}, 'Team name & display'),
       field('Team name', h('input', { type: 'text', value: S.teamName, placeholder: 'Shows on printed cards', onchange: function () { S.teamName = this.value.trim(); save(); } })),
       field('Hash marks', select('hashStd', [['HS', 'High school (hashes 53\'4" apart)'], ['NCAA', 'College (40\' apart)'], ['NFL', 'NFL (18\'6" apart)']])),
       field('How plays are shown', select('view', [['offense', 'Offense view - offense at the bottom, play going up the page'], ['defense', 'Defense view - offense on top, like the formation sheets']], function () { app.editor.renderAll(); renderSide(); })),
@@ -262,9 +397,11 @@
       field('Print color', select('printColor', [['bw', 'Black & white'], ['color', 'Color']])),
       field('Printed page', select('orientation', [['landscape', 'Landscape (sideways) - one card per page'], ['portrait', 'Portrait (tall) - one card per page']]))));
 
+    var team = SB.cloud && SB.cloud.isTeam();
+
     var file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: function () {
       var f = this.files[0]; if (!f) return;
-      var replace = confirm('OK = REPLACE everything in this browser with the backup.\nCancel = ADD the backup\'s cards to what you have.');
+      var replace = !team && confirm('OK = REPLACE everything in this browser with the backup.\nCancel = ADD the backup\'s cards to what you have.');
       var r = new FileReader();
       r.onload = function () {
         try {
@@ -277,12 +414,14 @@
     } });
     root.appendChild(h('div', { 'class': 'form' },
       h('h2', {}, 'Your data'),
-      h('p', { 'class': 'small muted', style: { marginTop: 0 } }, 'Cards are saved in this browser only. Download a backup to move them to another computer or share with another coach. ' +
+      h('p', { 'class': 'small muted', style: { marginTop: 0 } }, (team
+        ? 'You are working in the team playbook: cards save to it and every coach on the list sees them. A backup is a copy of the whole playbook; loading one ADDS its cards to the team. '
+        : 'Cards are saved in this browser only. Download a backup to move them to another computer or share with another coach. ') +
         SB.store.plays().length + ' cards, ' + SB.store.opponents().length + ' opponents saved.'),
       h('div', { 'class': 'row', style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
         h('button', { 'class': 'btn primary', onclick: function () { SB.store.downloadBackup(); } }, 'Download backup'),
         h('button', { 'class': 'btn', onclick: function () { file.click(); } }, 'Load a backup...'),
-        h('button', { 'class': 'btn warn', onclick: function () {
+        team ? null : h('button', { 'class': 'btn warn', onclick: function () {
           if (!confirm('Erase ALL cards, opponents and settings in this browser? Download a backup first if you might want them.')) return;
           if (!confirm('Really erase everything? This cannot be undone.')) return;
           SB.store.data = { plays: [] }; SB.store.importJSON(JSON.stringify({ plays: [] }), 'replace');
