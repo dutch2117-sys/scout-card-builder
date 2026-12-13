@@ -2,6 +2,8 @@ rules_version = '2';
 // Scout Card Builder - Firestore security rules (paste into Firebase console > Firestore Database > Rules).
 // Replace HEAD-COACH-EMAIL with the Google email the head coach signs in with (lower case).
 // Only coaches on the team list (Settings > Team playbook) can read or change anything.
+// Version 2 (2026-12-13): only the site's own collections, size limit per item, server time on every save
+// (so "only what changed since last visit" never misses a save), each coach writes only his own presence.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
@@ -12,13 +14,26 @@ service cloud.firestore {
       return signedIn() && (email() == 'HEAD-COACH-EMAIL' || (hasTeam() && email() in team().admins));
     }
     function isCoach() { return isHead() || (signedIn() && hasTeam() && email() in team().coaches); }
+    function kinds() { return ['plays', 'scripts', 'runbook', 'opponents', 'formations', 'marks', 'scout', 'shared', 'alias', 'trash']; }
+    function okItem() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['j', 'u', 'su', 'by', 'del', 'kind'])
+        && d.su == request.time
+        && (!('j' in d) || (d.j is string && d.j.size() < 900000));
+    }
 
     match /team/{doc} {
       allow read: if isCoach();
       allow write: if isHead();
     }
+    match /presence/{uid} {
+      allow read: if isCoach();
+      allow write: if isCoach() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['name', 'email', 'play', 'script', 'at']);
+    }
     match /{kind}/{id} {
-      allow read, write: if kind != 'team' && isCoach();
+      allow read: if isCoach() && kind in kinds();
+      allow create, update: if isCoach() && kind in kinds() && okItem();
+      allow delete: if isCoach() && kind in kinds();
     }
   }
 }

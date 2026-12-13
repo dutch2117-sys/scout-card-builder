@@ -5,7 +5,10 @@
    Every save is compared, item by item (card, script, Run Book drawing, opponent, scout data),
    with what the cloud last had; only the changed items are sent. Other coaches' changes arrive live.
    The browser's own cards stay untouched under the old key (store.LOCAL_KEY).
-   Firestore: one collection per kind, one document per item {j: JSON text, u: time, by: coach};
+   Firestore: one collection per kind, one document per item {j: JSON text, u: time, su: server time, by: coach};
+   a deleted item stays as a small marker {del: true} so every browser hears about it.
+   Opening the site only asks for documents changed since this browser's last visit (su > cursor);
+   once a week (or Settings > Reload everything) it reads everything again.
    'team/config' {admins:[emails], coaches:[emails]}; 'trash' keeps deleted cards for restoring. */
 (function (SB) {
   'use strict';
@@ -14,12 +17,12 @@
   var MODE_KEY = 'scoutCardBuilder.mode';
   var SDK = 'https://www.gstatic.com/firebasejs/13.5.0/';
   var LISTS = ['plays', 'scripts', 'runbook', 'opponents', 'formations', 'marks'];
-  var SINGLES = ['aliases', 'importMap', 'importDefaults'];
-  var KINDS = LISTS.concat(['scout', 'shared']);
+  var SINGLES = ['importMap', 'importDefaults'];
+  var KINDS = LISTS.concat(['scout', 'shared', 'alias']);   // alias: one document per Hudl name you matched
   var TRASHED = { plays: 1, scripts: 1, runbook: 1, formations: 1 };
 
   /* state: off | loading | signedOut | checking | denied | ready | error */
-  var cloud = SB.cloud = { state: 'off', user: null, role: null, team: null, pending: 0, failed: 0, backend: null };
+  var cloud = SB.cloud = { state: 'off', user: null, role: null, team: null, pending: 0, failed: 0, backend: null, TEAM_KEY: TEAM_KEY };
 
   /* ---------------- small helpers ---------------- */
   function hash(s) {   // cyrb53: short fingerprint of an item's JSON
@@ -40,9 +43,14 @@
     var d = SB.store.data, m = {};
     if (LISTS.indexOf(kind) >= 0) (d[kind] || []).forEach(function (x) { if (x && x.id) m[x.id] = x; });
     else if (kind === 'scout') Object.keys(d.scout || {}).forEach(function (k) { if (d.scout[k]) m[k] = d.scout[k]; });
+    else if (kind === 'alias') ['formation', 'play'].forEach(function (t) {
+      var A = (d.aliases || {})[t] || {};
+      Object.keys(A).forEach(function (n) { m[aliasId(t, n)] = { t: t, n: n, v: A[n] }; });
+    });
     else SINGLES.forEach(function (k) { if (d[k] != null) m[k] = d[k]; });
     return m;
   }
+  function aliasId(t, n) { return t[0] + '_' + hash(n); }
   function putLocal(kind, id, val) {
     var d = SB.store.data;
     if (LISTS.indexOf(kind) >= 0) {
@@ -52,15 +60,31 @@
       else arr.push(val);
       if (kind === 'opponents') arr.sort(function (a, b) { return String(a.name).localeCompare(b.name); });
     } else if (kind === 'scout') d.scout[id] = val;
+    else if (kind === 'alias') { if (val && d.aliases[val.t]) d.aliases[val.t][val.n] = val.v; }
+    else if (id === 'aliases') {
+      // the old all-in-one list (before each name got its own document): take names we don't have yet
+      ['formation', 'play'].forEach(function (t) {
+        var mine = d.aliases[t], theirs = (val && val[t]) || {};
+        Object.keys(theirs).forEach(function (n) { if (!(n in mine)) mine[n] = theirs[n]; });
+      });
+    }
     else d[id] = val;
   }
   function removeLocal(kind, id) {
     var d = SB.store.data;
     if (LISTS.indexOf(kind) >= 0) d[kind] = d[kind].filter(function (x) { return x.id !== id; });
     else if (kind === 'scout') delete d.scout[id];
+    else if (kind === 'alias') ['formation', 'play'].forEach(function (t) {
+      var A = d.aliases[t];
+      Object.keys(A).forEach(function (n) { if (aliasId(t, n) === id) delete A[n]; });
+    });
   }
 
   /* ---------------- sync state ---------------- */
+  var FULL_EVERY = 7 * 864e5, MARGIN = 5 * 60000;
+  var cursor = {};   // kind -> newest server time (ms) seen from the cloud
+  var fullAt = 0;    // when this browser last read everything
+  var fullMode = {}; // kind -> this session's listener reads everything
   var synced = {};   // kind -> id -> hash of what the cloud has
   var mem = {};      // kind -> id -> JSON of what the cloud has (only for trashable kinds; memory only)
   var loaded = {};   // kind -> first full snapshot arrived
@@ -71,7 +95,11 @@
     resetSync();
     try {
       var o = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null');
-      if (o && o.project === project) KINDS.forEach(function (k) { synced[k] = o.synced[k] || {}; });
+      cursor = {}; fullAt = 0;
+      if (o && o.project === project) {
+        KINDS.forEach(function (k) { synced[k] = o.synced[k] || {}; });
+        cursor = o.cursor || {}; fullAt = o.fullAt || 0;
+      }
     } catch (e) { /* start fresh */ }
     // what the cache holds and the cloud had at last sync -> remember it for the trash
     KINDS.forEach(function (k) {
@@ -84,8 +112,12 @@
   function saveSynced() {
     clearTimeout(saveSyncT);
     saveSyncT = setTimeout(function () {
-      try { localStorage.setItem(SYNC_KEY, JSON.stringify({ project: cloud.project, synced: synced })); } catch (e) { /* ignore */ }
+      saveSyncedNow();
     }, 300);
+  }
+  function saveSyncedNow() {
+    clearTimeout(saveSyncT);
+    try { localStorage.setItem(SYNC_KEY, JSON.stringify({ project: cloud.project, synced: synced, cursor: cursor, fullAt: fullAt })); } catch (e) { /* ignore */ }
   }
 
   /* ---------------- incoming changes ---------------- */
@@ -106,9 +138,10 @@
   function applyRemote(kind, changes, full, allIds) {
     var s = synced[kind], local = localItems(kind);
     changes.forEach(function (ch) {
+      if (ch.su && (!cursor[kind] || ch.su > cursor[kind])) cursor[kind] = ch.su;
       var id = ch.id, cur = local[id], curH = cur != null ? hash(JSON.stringify(cur)) : null;
       var localEdited = cur != null && curH !== s[id];       // changed here and not sent yet: keep ours
-      if (ch.type === 'removed') {
+      if (ch.type === 'removed' || (ch.data && ch.data.del)) {
         if (localEdited) return;
         if (cur != null) { removeLocal(kind, id); noteChange(kind, id); }
         delete s[id]; delete mem[kind][id];
@@ -125,8 +158,8 @@
       s[id] = h; if (TRASHED[kind]) mem[kind][id] = j;
       noteChange(kind, id, ch.data.by);
     });
-    if (full) {
-      // deleted by another coach while this browser was away
+    if (full && allIds) {
+      // deleted by another coach while this browser was away (or by an older version of the site)
       Object.keys(s).forEach(function (id) {
         if (allIds[id]) return;
         var cur = local[id];
@@ -135,12 +168,18 @@
           delete s[id]; delete mem[kind][id];
         }
       });
+    }
+    if (full) {
       loaded[kind] = true;
+      if (!cursor[kind]) cursor[kind] = 1;    // read it all once; from now on only newer documents
     }
     saveSynced();
     if (full && KINDS.every(function (k) { return loaded[k]; })) {
+      if (KINDS.every(function (k) { return fullMode[k]; })) fullAt = Date.now();
+      saveSyncedNow();
       setState('ready');
       schedulePush(10);
+      if (myPres.play || myPres.script) { presSent = ''; sendPresence(); }
     }
   }
 
@@ -177,7 +216,7 @@
         var old = mem[kind][id];
         delete s[id]; delete mem[kind][id];
         if (old) jobs.push(job(B.set('trash', kind + '__' + id, { j: old, kind: kind, u: now, by: who }), 'trash', id));
-        jobs.push(job(B.del(kind, id), kind, id, true));
+        jobs.push(job(B.set(kind, id, { del: true, u: now, by: who }), kind, id, true));   // a marker, so every browser hears about it
       });
     });
     if (touched) SB.store.save(true);
@@ -206,20 +245,38 @@
     try { localStorage.setItem(MODE_KEY, 'team'); } catch (e) { /* ignore */ }
     SB.store.useKey(TEAM_KEY);
     loadSynced(cloud.project);
-    KINDS.forEach(function (kind) {
-      var first = true;
-      unsub.push(cloud.backend.listen(kind, function (changes, allIds, fromCache) {
-        var full = first && !fromCache;
-        if (full) first = false;
-        applyRemote(kind, changes, full, allIds);
-      }, listenError));
-    });
+    listenAll();
+    presence = {}; presSent = '';
+    listenPresence();
     unsub.push(cloud.backend.listenDoc('team', 'config', function (data) {
       cloud.team = data || { admins: [], coaches: [] };
       if (SB.app && SB.app.refresh) SB.app.refresh({ kinds: { team: 1 }, plays: {}, by: {} });
     }, function () { /* coaches can read it; ignore */ }));
     if (SB.app && SB.app.refresh) SB.app.refresh({ kinds: { all: 1 }, plays: {}, by: {}, switched: true });
   }
+  function listenAll() {
+    var fresh = Date.now() - fullAt < FULL_EVERY;
+    KINDS.forEach(function (kind) {
+      var first = true;
+      var since = fresh && cursor[kind] && Object.keys(synced[kind]).length ? Math.max(0, cursor[kind] - MARGIN) : null;
+      fullMode[kind] = since == null;
+      unsub.push(cloud.backend.listen(kind, function (changes, allIds, fromCache) {
+        var full = first && !fromCache;
+        if (full) first = false;
+        applyRemote(kind, changes, full, since == null ? allIds : null);
+      }, listenError, since));
+    });
+  }
+  /* Settings > Reload everything: read the whole team playbook again */
+  cloud.reloadAll = function () {
+    if (cloud.state !== 'ready') return;
+    unsub.forEach(function (f) { try { f(); } catch (e) { /* ignore */ } });
+    unsub = []; loaded = {}; fullAt = 0; cursor = {};
+    saveSyncedNow();
+    setState('loading');
+    listenAll();
+    unsub.push(cloud.backend.listenDoc('team', 'config', function (data) { cloud.team = data || { admins: [], coaches: [] }; }, function () { /* ignore */ }));
+  };
   function leaveTeam(why) {
     unsub.forEach(function (f) { try { f(); } catch (e) { /* ignore */ } });
     unsub = [];
@@ -258,6 +315,59 @@
       else { console.warn(e); leaveTeam('error'); setState('error'); }
     });
   }
+
+  /* ---------------- who has what open (presence/{uid}) ----------------
+     Written only when a coach opens or leaves a card or script (plus a refresh every 15 min while
+     editing), so 15 coaches cost a few hundred writes a day. Older than 30 min = gone. */
+  var PRES_STALE = 30 * 60000, PRES_REFRESH = 15 * 60000;
+  var presence = {}, presT = null, myPres = { play: '', script: '' }, presSent = '', presAt = 0;
+  cloud.setEditing = function (what) {
+    myPres = Object.assign({ play: '', script: '' }, what || {});
+    clearTimeout(presT);
+    presT = setTimeout(sendPresence, 800);
+  };
+  cloud.stillEditing = function () {   // called on edits: keep the notice alive during long sessions
+    if (Date.now() - presAt > PRES_REFRESH && (myPres.play || myPres.script)) { presSent = ''; sendPresence(); }
+  };
+  function sendPresence() {
+    if (cloud.state !== 'ready' || !cloud.user) return;
+    var key = myPres.play + '|' + myPres.script;
+    if (key === presSent) return;
+    presSent = key; presAt = Date.now();
+    Promise.resolve(cloud.backend.setDoc('presence', cloud.user.uid, { name: me(), email: cloud.user.email, play: myPres.play, script: myPres.script, at: presAt }))
+      .catch(function (e) { presSent = ''; console.warn('presence', e); });
+  }
+  function clearPresence() {
+    if (!cloud.backend || !cloud.user || !presSent || presSent === '|') return;
+    presSent = '|';
+    try { cloud.backend.setDoc('presence', cloud.user.uid, { name: me(), email: cloud.user.email, play: '', script: '', at: Date.now() }); } catch (e) { /* ignore */ }
+  }
+  /* other coaches who have this card / script open: [{name, at}] */
+  cloud.editors = function (what) {
+    var out = [], now = Date.now(), uid = cloud.user && cloud.user.uid;
+    Object.keys(presence).forEach(function (id) {
+      var p = presence[id];
+      if (!p || id === uid || now - (p.at || 0) > PRES_STALE) return;
+      if ((what.play && p.play === what.play) || (what.script && p.script === what.script)) out.push({ name: p.name || p.email, at: p.at });
+    });
+    return out;
+  };
+  /* everyone signed in lately: [{name, play, script, at}] */
+  cloud.online = function () {
+    var now = Date.now();
+    return Object.keys(presence).map(function (id) { return Object.assign({ uid: id }, presence[id]); })
+      .filter(function (p) { return now - (p.at || 0) < PRES_STALE; });
+  };
+  function listenPresence() {
+    unsub.push(cloud.backend.listen('presence', function (changes) {
+      changes.forEach(function (ch) { if (ch.type === 'removed') delete presence[ch.id]; else presence[ch.id] = ch.data; });
+      if (SB.app && SB.app.refresh) SB.app.refresh({ kinds: { presence: 1 }, plays: {}, by: {} });
+    }, function (e) { console.warn('presence listener', e); }));
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') clearPresence();
+    else if (myPres.play || myPres.script) { presSent = ''; cloud.setEditing(myPres); }
+  });
 
   /* ---------------- public actions ---------------- */
   cloud.signIn = function () {
@@ -361,8 +471,9 @@
         });
       },
       signOut: function () { return auth.signOut(); },
-      listen: function (kind, fn, err) {
-        return col(kind).onSnapshot(function (snap) {
+      listen: function (kind, fn, err, since) {
+        var q = since == null ? col(kind) : col(kind).where('su', '>', fb.firestore.Timestamp.fromMillis(since));
+        return q.onSnapshot(function (snap) {
           if (snap.metadata.hasPendingWrites) {
             // our own writes echo back first; only take changes made elsewhere
             var others = snap.docChanges().filter(function (c) { return !c.doc.metadata.hasPendingWrites; });
@@ -371,17 +482,20 @@
             return;
           }
           var all = {};
-          snap.docs.forEach(function (d) { all[d.id] = 1; });
+          snap.docs.forEach(function (d) { if (!d.get('del')) all[d.id] = 1; });
           fn(snap.docChanges().map(conv), all, snap.metadata.fromCache);
         }, err);
-        function conv(c) { return { type: c.type, id: c.doc.id, data: c.doc.data() }; }
+        function conv(c) {
+          var d = c.doc.data(), su = d.su && d.su.toMillis ? d.su.toMillis() : null;
+          return { type: c.type, id: c.doc.id, data: d, su: su };
+        }
       },
       listenDoc: function (kind, id, fn, err) {
         return col(kind).doc(id).onSnapshot(function (d) { fn(d.exists ? d.data() : null); }, err);
       },
       getDoc: function (kind, id) { return col(kind).doc(id).get().then(function (d) { return d.exists ? d.data() : null; }); },
       setDoc: function (kind, id, data) { return col(kind).doc(id).set(data); },
-      set: function (kind, id, data) { return col(kind).doc(id).set(data); },
+      set: function (kind, id, data) { data.su = fb.firestore.FieldValue.serverTimestamp(); return col(kind).doc(id).set(data); },
       del: function (kind, id) { return col(kind).doc(id).delete(); },
       listTrash: function (n) {
         return col('trash').orderBy('u', 'desc').limit(n).get().then(function (q) {
@@ -420,6 +534,7 @@
       });
   };
 
+  window.addEventListener('pagehide', clearPresence);
   window.addEventListener('beforeunload', function (e) {
     if (cloud.state === 'ready' && (cloud.pending || hasUnsent())) { cloud.flush(); e.preventDefault(); e.returnValue = ''; }
   });

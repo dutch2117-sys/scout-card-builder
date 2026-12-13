@@ -20,6 +20,18 @@
     return true;
   }
 
+  /* card pictures are rebuilt only when a card changes (other coaches' edits redraw the page often) */
+  var THUMBS = {}, nThumbs = 0;
+  function thumbSvg(p) {
+    var S = SB.settings, k = p.id + '|' + (p.updated || 0) + '|' + S.view + '|' + (S.colorRun || '') + '|' + (S.colorMotion || '');
+    var c = THUMBS[k];
+    if (!c) {
+      if (++nThumbs > 3000) { THUMBS = {}; nThumbs = 1; }
+      c = THUMBS[k] = SB.renderPlaySvg(p, { theme: 'light', thumb: true, view: S.view });
+    }
+    return c.cloneNode(true);
+  }
+
   SB.libraryFilter = function (f) {
     Object.assign(F, { opp: '', concept: '', formation: '', q: '', need: '' }, f || {});
     FOLDER = F.opp || null; VIEW = 'cards';
@@ -161,7 +173,7 @@
     var top = cards.slice().sort(function (a, b) { return ((b.stats && b.stats.playSnaps) || 0) - ((a.stats && a.stats.playSnaps) || 0) || (b.updated || 0) - (a.updated || 0); }).slice(0, 3);
     return h('div', { 'class': 'folder' + (isWeek ? ' week' : '') },
       h('div', { 'class': 'f-thumbs', onclick: open, title: 'Open' }, top.length ? top.map(function (p) {
-        return h('div', { 'class': 'f-th' }, SB.renderPlaySvg(p, { theme: 'light', thumb: true, view: SB.settings.view }));
+        return h('div', { 'class': 'f-th' }, thumbSvg(p));
       }) : h('div', { 'class': 'f-empty small muted' }, 'No cards yet')),
       h('div', { 'class': 'f-meta' },
         h('div', { 'class': 'nm' }, name, isWeek ? h('span', { 'class': 'badge-week' }, 'This week') : null),
@@ -278,7 +290,9 @@
         if (needsRoutes(p)) badges.push(h('span', { 'class': 'bdg warn' }, 'Needs routes'));
         if (REPS[p.id]) badges.push(h('span', { 'class': 'bdg ok' }, 'In a script · ' + REPS[p.id] + ' rep' + (REPS[p.id] === 1 ? '' : 's')));
         if (p.stats && p.edited) badges.push(h('span', { 'class': 'bdg' }, 'Edited'));
-        var svg = SB.renderPlaySvg(p, { theme: 'light', thumb: true, view: SB.settings.view });
+        var eds = SB.cloud && SB.cloud.editors ? SB.cloud.editors({ play: p.id }) : [];
+        if (eds.length) badges.push(h('span', { 'class': 'bdg busy' }, '✎ ' + eds.map(function (o) { return o.name; }).join(', ') + ' has it open'));
+        var svg = thumbSvg(p);
         grid.appendChild(h('div', { 'class': 'card' },
           h('div', { 'class': 'thumb', title: 'Open in the builder', onclick: function () { SB.app.openPlay(p.id); } }, svg,
             h('input', { type: 'checkbox', 'class': 'pick', title: 'Select for printing / presenting', checked: !!SEL[p.id],

@@ -449,3 +449,6 @@ button.link { background: none; border: 0; padding: 2px 0; color: #1d4ed8; text-
 .mark-cell .seg { white-space: nowrap; }
 .mark-cell .btn.want.on { background: #fbbf24; border-color: #f59e0b; color: #1f2937; }
 .week-banner .btn.want-step { background: #fbbf24; border-color: #f59e0b; color: #1f2937; font-weight: 700; }
+.editing-warn { background: #fff7ed; border: 1px solid #fdba74; border-radius: 8px; padding: 8px 10px; margin: 0 0 10px; color: #7c2d12; }
+.editing-warn .btn { margin-top: 6px; }
+.bdg.busy { background: #ffedd5; color: #9a3412; }

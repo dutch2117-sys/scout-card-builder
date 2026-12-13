@@ -118,6 +118,7 @@
 
   /* ================================================================= UI */
   SB.renderScripts = function (r) { root = r || root; draw(); };
+  SB.currentScriptId = function () { return cur; };
 
   var sideScroll = 0;
   function draw() {
@@ -127,6 +128,7 @@
     var list = scripts();
     if (cur && !getScript(cur)) cur = null;
     if (!cur && list.length) cur = list[0].id;
+    if (SB.app && SB.app.tab === 'script' && SB.app.tellEditing) SB.app.tellEditing();
     var layout = h('div', { 'class': 'scr-layout' });
     root.appendChild(layout);
     var wrap = h('div', { 'class': 'scr' });
@@ -147,6 +149,10 @@
         if (!confirm('Delete this practice script? The cards stay in the Library.')) return;
         SB.store.data.scripts = scripts().filter(function (s) { return s.id !== cur; }); cur = null; SB.store.save(); draw();
       } }, 'Delete') : null));
+    var others = cur && SB.cloud && SB.cloud.editors ? SB.cloud.editors({ script: cur }) : [];
+    if (others.length) wrap.appendChild(h('div', { 'class': 'editing-warn' },
+      h('b', {}, '✎ ' + others.map(function (o) { return o.name; }).join(', ') + (others.length === 1 ? ' has' : ' have') + ' this script open.'),
+      ' If you both change it, the last save wins - talk before you both edit, or use Duplicate.'));
     if (!cur) {
       wrap.appendChild(h('div', { 'class': 'empty' }, 'No practice scripts yet. Click "+ New script", pick the opponent, then "Fill from their tendencies".'));
       return;

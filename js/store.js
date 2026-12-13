@@ -40,7 +40,7 @@
 
   store.load = function () {
     try {
-      var raw = localStorage.getItem(KEY);
+      var raw = SB.kv.get(KEY);
       if (raw) store.data = normalize(JSON.parse(raw));
     } catch (e) {
       store.lastError = e;
@@ -65,7 +65,7 @@
     store.save(true);
   };
   store.readKey = function (key) {
-    try { var raw = localStorage.getItem(key); return raw ? normalize(JSON.parse(raw)) : null; } catch (e) { return null; }
+    try { var raw = SB.kv.get(key); return raw ? normalize(JSON.parse(raw)) : null; } catch (e) { return null; }
   };
   store.normalize = function (d) { return normalize(d); };
   store.setKey = function (key) { KEY = key; };   // before load(), at startup only
@@ -87,13 +87,10 @@
   store.save = function (now) {
     clearTimeout(saveT);
     function go() {
-      try {
-        localStorage.setItem(KEY, JSON.stringify(store.data));
-        store.lastError = null;
-      } catch (e) {
+      SB.kv.set(KEY, JSON.stringify(store.data)).then(function () { store.lastError = null; }, function (e) {
         store.lastError = e;
         SB.toast('Could not save - browser storage is full. Download a backup in Settings.', 5000);
-      }
+      });
       if (store.onSave) try { store.onSave(); } catch (e2) { console.warn(e2); }   // team sync (cloud.js)
     }
     if (now) go(); else saveT = setTimeout(go, 250);

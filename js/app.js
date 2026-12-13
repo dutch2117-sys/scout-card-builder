@@ -46,6 +46,11 @@
     redrawTab(c);
   };
   function redrawTab(c) {
+    var y = window.scrollY;
+    redrawTab2(c);
+    if (window.scrollY !== y) window.scrollTo(0, y);   // keep the coach's place on the page
+  }
+  function redrawTab2(c) {
     var a = document.activeElement, t = app.tab;
     // don't pull the page out from under someone typing
     if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox' && a.closest('main')) {
@@ -62,6 +67,16 @@
     else if (t === 'import' && c.switched) SB.renderImport(SB.$('#tab-import'));
   }
 
+  /* tell the other coaches which card / script this coach has open (cloud.js presence) */
+  function tellEditing() {
+    if (!SB.cloud || !SB.cloud.setEditing) return;
+    var t = app.tab;
+    SB.cloud.setEditing({
+      play: t === 'builder' && app.play && SB.store.getPlay(app.play.id) ? app.play.id : '',
+      script: t === 'script' && SB.currentScriptId ? SB.currentScriptId() || '' : ''
+    });
+  }
+  app.tellEditing = tellEditing;
   app.showTab = function (name) {
     if (app.tab === 'runbook' && name !== 'runbook' && SB.runBookLeaving && !SB.runBookLeaving()) return;
     if (app.tab === 'formations' && name !== 'formations' && !SB.formationsLeaving()) return;
@@ -76,6 +91,7 @@
     if (name === 'script') SB.renderScripts(SB.$('#tab-script'));
     if (name === 'runbook') SB.renderRunBook(SB.$('#tab-runbook'));
     if (name === 'formations') SB.renderFormations(SB.$('#tab-formations'));
+    tellEditing();
     try { history.replaceState(null, '', name === 'home' ? location.pathname : '#' + name); } catch (e) { /* file:// */ }
     window.scrollTo(0, 0);
   };
@@ -143,6 +159,7 @@
   app.onDeleted = function (id) { if (app.play && app.play.id === id) app.newPlay(true); };
   function setPlay(p) {
     app.play = p;
+    tellEditing();
     if (p.concept) app.conceptId = p.concept.id;
     try { localStorage.setItem(CUR_KEY, p.id); } catch (e) { /* ignore */ }
     app.editor.load(p);
@@ -153,8 +170,10 @@
   /* cards save themselves on every change */
   function autosave() {
     lastEdit = Date.now();
+    if (SB.cloud && SB.cloud.stillEditing) SB.cloud.stillEditing();
     if (app.play.stats) app.play.edited = true;   // Library badge: changed by hand after it was built
     SB.store.savePlay(app.play);
+    tellEditing();   // a new card counts once it is saved
     try { localStorage.setItem(CUR_KEY, app.play.id); } catch (e) { /* ignore */ }
   }
 
@@ -165,6 +184,16 @@
     var keep = document.activeElement && root.contains(document.activeElement) ? document.activeElement.getAttribute('data-k') : null;
     root.innerHTML = '';
     function change(fn) { ed.change(fn, true); }
+
+    // ---- another coach has this card open
+    var others = SB.cloud && SB.cloud.editors ? SB.cloud.editors({ play: P.id }) : [];
+    if (others.length) root.appendChild(h('div', { 'class': 'editing-warn' },
+      h('b', {}, '✎ ' + others.map(function (o) { return o.name; }).join(', ') + (others.length === 1 ? ' has' : ' have') + ' this card open'),
+      h('div', { 'class': 'small' }, 'If you both change it, the last save wins. To work on your own version, make a copy.'),
+      h('button', { 'class': 'btn small', onclick: function () {
+        var c = SB.store.duplicatePlay(P.id);
+        if (c) { app.openPlay(c.id, true); SB.toast('Opened your own copy'); }
+      } }, 'Make my own copy')));
 
     // ---- card
     root.appendChild(h('h3', {}, 'Card'));
@@ -340,6 +369,11 @@
       } }, 'Copy to the team playbook'));
     }
 
+    // who is on the site right now
+    var on = C.online ? C.online() : [];
+    if (on.length) box.appendChild(h('div', { 'class': 'small', style: { margin: '8px 0' } }, h('b', {}, 'On the site now: '),
+      on.map(function (p) { return p.name || p.email; }).join(', ')));
+
     // team list
     var T = C.team || { admins: [], coaches: [] };
     box.appendChild(h('h3', {}, 'Coaches on the team list'));
@@ -372,6 +406,9 @@
     } else p('Only a head coach can add or remove coaches.', 'small muted');
 
     // recently deleted
+    box.appendChild(h('div', { 'class': 'small muted', style: { margin: '10px 0' } },
+      'The site only downloads what changed since your last visit (and everything once a week). If something looks out of date: ',
+      h('button', { 'class': 'btn small', onclick: function () { C.reloadAll(); SB.toast('Reloading the whole team playbook...'); } }, 'Reload everything')));
     box.appendChild(h('h3', {}, 'Recently deleted'));
     var tr = h('div', {}, h('button', { 'class': 'btn small', onclick: function () {
       tr.innerHTML = 'Loading...';
@@ -468,5 +505,11 @@
         } }, 'Erase everything'), file)));
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  // the playbook lives in IndexedDB (kv.js): load it into memory first
+  var booted = false;
+  function boot() {
+    if (booted) return; booted = true;
+    SB.kv.ready([SB.store.LOCAL_KEY, SB.cloud ? SB.cloud.TEAM_KEY : 'scoutCardBuilder.team.v1']).then(start, start);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })(window.SB = window.SB || {});
