@@ -306,7 +306,11 @@
   };
 
   /* ---------------- status pill in the top bar ---------------- */
-  function setState(s) { cloud.state = s; updatePill(); }
+  function setState(s) {
+    var was = cloud.state;
+    cloud.state = s; updatePill();
+    if (was !== s && SB.app && SB.app.refresh && SB.app.play) SB.app.refresh({ kinds: { team: 1 }, plays: {}, by: {} });   // Settings shows the new status
+  }
   function updatePill() {
     var b = document.getElementById('cloudBtn');
     if (!b) return;
