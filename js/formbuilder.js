@@ -48,6 +48,23 @@
 
   /* ---------------- page ---------------- */
   var root, ed, D = { draft: null, editing: null, dirty: false, start: '' };
+  var FOR = null;   // { hudl: their Hudl name, back: tab to return to } while drawing one of their formations
+
+  /* open the editor to draw their formation (from the Import page / Library / list below); saving matches it */
+  SB.drawFormationFor = function (hudl, startId, back) {
+    if (SB.app.tab === 'formations' && !SB.formationsLeaving()) return;
+    root = root || SB.$('#tab-formations');
+    D.draft = null;
+    openDraft(null, startId || '', SB.hudlFormTitle(hudl), true);
+    FOR = { hudl: hudl, back: back || SB.app.tab };
+    SB.app.showTab('formations');
+    if (SB.app.tab !== 'formations') { D.draft = null; FOR = null; }
+  };
+  function leaveDraft() {
+    var back = FOR && FOR.back;
+    D.draft = null; FOR = null;
+    if (back && back !== 'formations') SB.app.showTab(back); else drawList();
+  }
 
   SB.renderFormations = function (r) {
     root = r || root;
@@ -85,6 +102,17 @@
       formationSelect('', function (v) { start = v; }, 'Just the line (5 linemen)'),
       h('button', { 'class': 'btn primary', onclick: function () { openDraft(null, start); } }, '+ New formation')));
 
+    var todo = SB.formationsToDraw ? SB.formationsToDraw() : [];
+    if (todo.length) {
+      root.appendChild(h('div', { 'class': 'need-draw' },
+        h('h3', {}, 'Their formations you still need to draw (' + todo.length + ')'),
+        h('p', { 'class': 'small muted' }, 'From your Hudl imports: these names don\'t match any formation yet. Draw one and it is matched on every import from now on.'),
+        h('table', { 'class': 'tbl' }, h('tr', {}, h('th', {}, 'Hudl name'), h('th', {}, 'Opponent'), h('th', {}, 'Snaps'), h('th', {}, 'Runs'), h('th', {})),
+          todo.map(function (t) {
+            return h('tr', {}, h('td', {}, h('b', {}, t.name)), h('td', { 'class': 'small' }, t.opps.join(', ')), h('td', {}, t.snaps), h('td', {}, t.runs),
+              h('td', {}, h('button', { 'class': 'btn small primary', onclick: function () { SB.drawFormationFor(t.name, '', 'formations'); } }, 'Draw it')));
+          }))));
+    }
     root.appendChild(h('h3', {}, 'Your formations'));
     if (!mine.length) root.appendChild(h('p', { 'class': 'small muted' }, 'None yet. Pick a starting point above (or just the line) and click + New formation.'));
     var grid = h('div', { 'class': 'cards' });
@@ -109,7 +137,7 @@
     root.appendChild(grid);
   }
 
-  function openDraft(f, startId, name) {
+  function openDraft(f, startId, name, noDraw) {
     var P;
     if (f) { P = SB.newPlay(f.id, f.bf || 'uc1'); P.name = f.name; }
     else {
@@ -125,7 +153,8 @@
     }
     P.defense = null; P.assignments = [];
     D.draft = P; D.editing = f || null; D.dirty = !f;
-    drawEditor();
+    FOR = null;
+    if (!noDraw) drawEditor();
   }
 
   function addPlayer(P, type) {
@@ -194,8 +223,10 @@
       side.innerHTML = '';
       side.appendChild(h('button', { 'class': 'btn', style: { marginBottom: '8px' }, onclick: function () {
         if (D.dirty && !confirm('Leave without saving this formation?')) return;
-        D.draft = null; drawList();
-      } }, '◀ Formations'));
+        leaveDraft();
+      } }, FOR && FOR.back === 'import' ? '◀ Back to Import' : FOR && FOR.back === 'library' ? '◀ Back to Library' : '◀ Formations'));
+      if (FOR) side.appendChild(h('div', { 'class': 'info small need-draw', style: { marginBottom: '8px' } },
+        'Drawing their ', h('b', {}, FOR.hudl), '. When you save, every snap Hudl calls "' + FOR.hudl + '" uses this formation - now and on future imports.'));
       side.appendChild(h('h3', {}, 'Name'));
       side.appendChild(h('div', { 'class': 'row' }, h('input', { type: 'text', value: P.name || '', placeholder: 'e.g. Doubles Stack (use their Hudl name to auto-match)',
         oninput: function () { P.name = this.value; D.dirty = true; } })));
@@ -250,6 +281,14 @@
       SB.syncFormations();
       SB.store.save(true);
       D.editing = f; D.dirty = false;
+      if (FOR) {
+        // their Hudl name now means this formation (remembered for every future import)
+        SB.matchHudlFormation(FOR.hudl, f.id);
+        SB.store.save(true);
+        SB.toast('Saved "' + name + '" - their ' + FOR.hudl + ' now matches it', 4000);
+        leaveDraft();
+        return;
+      }
       var n = cardsUsing(f.id).length;
       SB.toast(n ? 'Saved. ' + n + ' card' + (n === 1 ? '' : 's') + ' already use it and keep their own players.' : 'Saved - "' + name + '" is now in every formation menu', 4000);
       renderSide();

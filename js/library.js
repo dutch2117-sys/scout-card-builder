@@ -203,7 +203,8 @@
             else { SB.toast('Built ' + (p.name || SB.autoName(p))); redraw(); }
           } }, r.st === 'build' ? 'Build card' : 'Make card + draw routes');
       }
-      if (r.st === 'nomatchform') return h('span', { 'class': 'small warn-text' }, 'Formation not matched - fix on Import tab');
+      if (r.st === 'nomatchform') return h('span', {}, h('span', { 'class': 'small warn-text' }, 'No formation yet '),
+        h('button', { 'class': 'btn small', title: 'Draw their ' + r.fn + ' on the Formations tab', onclick: function () { SB.drawFormationFor(r.fn, '', 'library'); } }, 'Draw formation'));
       return h('span', { 'class': 'small warn-text' }, 'Not matched to a run - fix on Import tab');
     }
     function kpi(v, l) { return h('div', { 'class': 'k' }, h('b', {}, v), h('span', {}, l)); }

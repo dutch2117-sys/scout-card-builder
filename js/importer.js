@@ -144,7 +144,11 @@
   }
   SB.formationAlias = function (name) {
     var a = SB.store.data.aliases.formation[name];
-    if (a && typeof a === 'object') return a;
+    if (a && typeof a === 'object') {
+      // matched to one of your formations that was deleted since: needs matching again
+      if (a.f && /^cf_/.test(a.f) && !SB.FORMATIONS.some(function (x) { return x.id === a.f; })) return { f: '', bf: a.bf };
+      return a;
+    }
     // a typo of a name you already matched ("TIGHT BUCH" ~ "TIGHT BUNCH") gets the same answer
     var all = SB.store.data.aliases.formation, k = norm(name);
     var near = Object.keys(all).filter(function (n) { return all[n] && all[n].f && k.length > 4 && lev(norm(n), k) <= 2; })[0];
@@ -162,6 +166,40 @@
     return bf;
   }
   SB.fitBackfield = fitBackfield;
+  SB.hudlFormTitle = function (n) { return title(n); };
+  /* their Hudl name now means formation fid (remembered); unmatched typos of it ("TIGHT BUCH") follow */
+  SB.matchHudlFormation = function (name, fid) {
+    var A = SB.store.data.aliases.formation, k = norm(name), bf = fitBackfield(fid, SB.store.data.importDefaults.backfield || SB.formationById(fid).bf);
+    A[name] = { f: fid, bf: bf };
+    var sc = SB.store.data.scout || {}, seen = {};
+    Object.keys(sc).forEach(function (o) { (sc[o].snaps || []).forEach(function (s) { if (s.form) seen[s.form] = 1; }); });
+    Object.keys(seen).forEach(function (o) {
+      if (o === name || norm(o).length <= 4 || lev(norm(o), k) > 2) return;
+      if (!SB.formationAlias(o).f) A[o] = { f: fid, bf: bf };
+    });
+  };
+
+  /* their formations that don't match any of ours yet (to draw on the Formations tab).
+     snapList: snaps (default: every opponent's scout data). -> [{name, snaps, runs, opps:[names]}] by snaps */
+  SB.formationsToDraw = function (snapList) {
+    var oppName = {};
+    SB.store.opponents().forEach(function (o) { oppName[o.id] = o.name; });
+    if (!snapList) {
+      snapList = [];
+      var sc = SB.store.data.scout || {};
+      Object.keys(sc).forEach(function (oid) { (sc[oid].snaps || []).forEach(function (s) { snapList.push(Object.assign({ _opp: oid }, s)); }); });
+    }
+    var out = {};
+    snapList.forEach(function (s) {
+      if (s.penalty || !s.form) return;
+      if (SB.formationAlias(s.form).f) return;
+      var o = out[s.form] || (out[s.form] = { name: s.form, snaps: 0, runs: 0, opps: {} });
+      o.snaps++; if (s.type === 'run') o.runs++;
+      if (s._opp && oppName[s._opp]) o.opps[oppName[s._opp]] = 1;
+    });
+    return Object.keys(out).map(function (k) { var o = out[k]; o.opps = Object.keys(o.opps); return o; })
+      .sort(function (a, b) { return b.snaps - a.snaps; });
+  };
 
   var PLAY_RULES = [
     [/^QB ?POWER|QBPOWER/, 'qbpower'], [/^QB ?COUNTER/, 'qbcounter'], [/^QB ?DRAW/, 'qbdraw'],
@@ -448,9 +486,9 @@
   }
 
   /* ---- 3. formations ---- */
-  function formSelect(cur, onch) {
+  function formSelect(cur, onch, blank) {
     return h('select', { onchange: onch },
-      h('option', { value: '' }, '- skip (no cards) -'),
+      h('option', { value: '' }, blank || '- skip (no cards) -'),
       SB.FORMATION_GROUPS.map(function (g) {
         return h('optgroup', { label: g }, SB.FORMATIONS.filter(function (f) { return f.group === g; }).map(function (f) {
           return h('option', { value: f.id, selected: f.id === cur }, SB.formationName(f) + ' (' + f.str + ')');
@@ -489,6 +527,21 @@
         draw();
       }));
     w.appendChild(allBf);
+    var todo = SB.formationsToDraw(list);
+    if (todo.length) {
+      w.appendChild(h('div', { 'class': 'need-draw' },
+        h('h3', {}, 'Formations you still need to draw (' + todo.length + ')'),
+        h('p', { 'class': 'small muted' }, 'These don\'t look like any formation you have. Draw each one once on the Formations tab - it is saved for the whole staff and matched automatically on every future import. ' +
+          'Or pick a close one in the table below.'),
+        h('table', { 'class': 'tbl' }, h('tr', {}, h('th', {}, 'Their name'), h('th', {}, 'Snaps'), h('th', {}, 'Runs'), h('th', {}, 'Start from'), h('th', {})),
+          todo.map(function (t) {
+            var start = { v: '' };
+            return h('tr', {},
+              h('td', {}, h('b', {}, t.name)), h('td', {}, t.snaps), h('td', {}, t.runs),
+              h('td', {}, formSelect('', function () { start.v = this.value; }, 'Just the line')),
+              h('td', {}, h('button', { 'class': 'btn small primary', onclick: function () { SB.drawFormationFor(t.name, start.v, 'import'); } }, 'Draw it')));
+          }))));
+    }
     var tbl = h('table', { 'class': 'tbl' }, h('tr', {}, h('th', {}, 'Their name'), h('th', {}, 'Snaps'), h('th', {}, 'Runs'), h('th', {}, 'Your formation'), h('th', {}, 'Backfield'), h('th', {}, 'Looks like')));
     names.forEach(function (n) {
       var a = SB.formationAlias(n);
@@ -502,7 +555,8 @@
       tbl.appendChild(h('tr', { 'class': a.f ? (a.guessed ? 'guess' : '') : 'bad' },
         h('td', {}, h('b', {}, n), a.guessed && a.f ? h('div', { 'class': 'small muted' }, 'best guess - check it') : null),
         h('td', {}, fc[n]), h('td', {}, rc[n] || 0),
-        h('td', {}, formSelect(a.f, function () { setAlias(n, this.value, null); draw(); })),
+        h('td', {}, formSelect(a.f, function () { setAlias(n, this.value, null); draw(); }),
+          h('div', {}, h('button', { 'class': 'link small', title: 'Draw their ' + n + ' on the Formations tab', onclick: function () { SB.drawFormationFor(n, a.f || '', 'import'); } }, a.f ? 'or draw a new one' : 'Draw it'))),
         h('td', {}, bfSelect(a.bf, function () { setAlias(n, null, this.value); draw(); })),
         h('td', {}, preview)));
     });
