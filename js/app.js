@@ -9,6 +9,7 @@
   function start() {
     if (SB.cloud) SB.cloud.init();   // may switch the store to the team playbook cache before it loads
     SB.store.load();
+    SB.syncFormations();             // the coach's own formations into every menu
     app.editor = new SB.Editor({
       wrap: SB.$('#fieldWrap'), tray: SB.$('#tray'), toolbar: SB.$('#toolbar'),
       onChange: function () { autosave(); renderSide(); },
@@ -22,7 +23,7 @@
     SB.cloud && SB.cloud.updatePill();
     app.newPlay(true);               // the builder always starts with a blank card (saved cards are in the Library)
     var tabFromUrl = (location.hash || '').slice(1);
-    app.showTab(['builder', 'library', 'runbook', 'import', 'script', 'settings'].indexOf(tabFromUrl) >= 0 ? tabFromUrl : 'home');
+    app.showTab(['builder', 'library', 'runbook', 'formations', 'import', 'script', 'settings'].indexOf(tabFromUrl) >= 0 ? tabFromUrl : 'home');
     teamLabel();
   }
 
@@ -31,6 +32,7 @@
   /* another coach changed something (cloud.js), or the store switched between team / this computer */
   var lastEdit = 0, refreshWaiting = null;
   app.refresh = function (c) {
+    SB.syncFormations();
     if (c.switched) {                      // different data set: start a fresh card
       if (app.play && !SB.store.getPlay(app.play.id)) app.newPlay(true);
       teamLabel();
@@ -55,12 +57,14 @@
     else if (t === 'settings') renderSettings(SB.$('#tab-settings'));
     else if (t === 'script') SB.renderScripts(SB.$('#tab-script'));
     else if (t === 'runbook' && !SB.runBookEditing()) SB.renderRunBook(SB.$('#tab-runbook'));
+    else if (t === 'formations' && !SB.formationsEditing()) SB.renderFormations(SB.$('#tab-formations'));
     else if (t === 'builder') renderSide();
     else if (t === 'import' && c.switched) SB.renderImport(SB.$('#tab-import'));
   }
 
   app.showTab = function (name) {
     if (app.tab === 'runbook' && name !== 'runbook' && SB.runBookLeaving && !SB.runBookLeaving()) return;
+    if (app.tab === 'formations' && name !== 'formations' && !SB.formationsLeaving()) return;
     app.tab = name;
     SB.$$('#tabs button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === name); });
     SB.$$('main > .tab').forEach(function (s) { s.hidden = s.id !== 'tab-' + name; });
@@ -71,6 +75,7 @@
     if (name === 'import') SB.renderImport(SB.$('#tab-import'));
     if (name === 'script') SB.renderScripts(SB.$('#tab-script'));
     if (name === 'runbook') SB.renderRunBook(SB.$('#tab-runbook'));
+    if (name === 'formations') SB.renderFormations(SB.$('#tab-formations'));
     try { history.replaceState(null, '', name === 'home' ? location.pathname : '#' + name); } catch (e) { /* file:// */ }
     window.scrollTo(0, 0);
   };
@@ -89,6 +94,7 @@
       h('div', { 'class': 'tiles' },
         tile('main', 'Build a play', 'Start a new card from a blank line', function () { app.newPlay(true); app.showTab('builder'); }),
         tile('', 'Run Book', SB.runbook().length ? SB.runbook().length + ' runs drawn your way' : 'Draw each run once per formation - every card uses it', function () { app.showTab('runbook'); }),
+        tile('', 'Formations', (SB.customFormations().length ? SB.customFormations().length + ' of your own + ' : '') + 'the 48 from your sheet - build new ones', function () { app.showTab('formations'); }),
         tile('', 'Import scout data', 'Load a Hudl export, see their tendencies, auto-build cards', function () { app.showTab('import'); }),
         tile('', 'Library', plays.length + ' card' + (plays.length === 1 ? '' : 's') + ', ' + opps.length + ' opponent' + (opps.length === 1 ? '' : 's'), function () { app.showTab('library'); }),
         tile('', 'Practice script', scripts.length ? scripts.length + ' script' + (scripts.length === 1 ? '' : 's') + ' - reps by period' : 'Periods and rep counts from their real tendencies', function () { app.showTab('script'); })),

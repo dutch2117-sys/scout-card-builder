@@ -73,7 +73,11 @@
   /* ---------------- formations ---------------- */
   SB.formationById = function (id) {
     if (!id) return null;            // blank card: line only
-    return SB.FORMATIONS.filter(function (f) { return f.id === id; })[0] || SB.FORMATIONS[0];
+    var f = SB.FORMATIONS.filter(function (x) { return x.id === id; })[0];
+    if (f) return f;
+    // one of the coach's formations that was deleted: cards keep their players, the name says so
+    if (/^cf_/.test(id)) return { id: id, name: 'Deleted formation', label: 'Deleted formation', group: 'Our formations', str: '', ol: [-2, -1, 0, 1, 2], olx: [], el: [], custom: true, gone: true };
+    return SB.FORMATIONS[0];
   };
 
   /* Build a fresh play skeleton: players only (no assignments) */
@@ -123,7 +127,8 @@
       var x = SB.uToX(e[0]), onLine = e[1] === 0;
       // on the line next to the box = TE; a wing tucked just off the tackle (Tuff, Duff, Puff, Ace Invert) = TE / H-back
       var isTE = (onLine && Math.abs(e[0]) <= 4.5) || (!onLine && Math.abs(e[0]) <= 3.3);
-      P.push({ id: 'e' + (i + 1), type: isTE ? 'TE' : 'WR', x: SB.round(x, 2), y: onLine ? 0 : SB.OFF_BACK, label: '' });
+      // the coach's own formations also store the position type and exact depth: [u, v, type, y]
+      P.push({ id: 'e' + (i + 1), type: e[2] || (isTE ? 'TE' : 'WR'), x: SB.round(x, 2), y: e[3] != null ? e[3] : (onLine ? 0 : SB.OFF_BACK), label: '' });
     });
     // backfield
     P.push({ id: 'qb', type: 'QB', x: bf.qb[0], y: bf.qb[1], label: 'Q' });

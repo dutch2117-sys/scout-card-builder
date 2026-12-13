@@ -60,9 +60,10 @@
     var key = oppId + '|' + pn + '|' + fn;
     var ex = SB.store.plays().filter(function (p) { return p.stats && p.stats.key === key; })[0];
     if (ex) return ex;
-    if (type !== 'run') {   // pass plays: any card you made for that play name
-      return SB.store.plays().filter(function (p) { return p.opponentId === oppId && p.stats && p.stats.hudlPlay === pn; })[0] ||
-        SB.store.plays().filter(function (p) { return p.opponentId === oppId && (p.name || '').toUpperCase().indexOf(String(pn).toUpperCase()) >= 0; })[0] || null;
+    if (type !== 'run') {   // pass plays: a starting card (formation + their numbers); the coach draws the routes
+      if (!SB.formationAlias(fn).f) return null;
+      var rp = SB.buildPassCard(oppId, pn, fn);
+      return rp && SB.store.getPlay(rp.id);
     }
     var c = SB.playAlias(pn).c, f = SB.formationAlias(fn).f;
     if (!c || !SB.conceptById(c) || !f) return null;
@@ -72,11 +73,15 @@
   function canCard(oppId, pn, fn, type) {
     var key = oppId + '|' + pn + '|' + fn;
     if (SB.store.plays().some(function (p) { return p.stats && p.stats.key === key; })) return 'have';
-    if (type !== 'run') return cardFor(oppId, pn, fn, type) ? 'have' : 'pass';
+    if (type !== 'run') return SB.formationAlias(fn).f ? 'buildpass' : 'nomatchform';
     var c = SB.playAlias(pn).c;
     if (!c || !SB.conceptById(c)) return 'nomatch';
-    return SB.formationAlias(fn).f ? 'build' : 'nomatch';
+    return SB.formationAlias(fn).f ? 'build' : 'nomatchform';
   }
+
+  SB.cardFor = cardFor;
+  SB.canCard = canCard;
+  SB.hudlTitle = title;
 
   /* api: { script, add(periodId, playId, reps), newPeriod(name) -> period, done() } */
   SB.renderBreakdown = function (box, api) {
@@ -154,9 +159,9 @@
           h('span', { 'class': 'small muted' }, (g == null ? '' : SB.fmt1(g) + ' avg · ') + pct(ps.filter(SB.snapSuccess).length, ps.length) + '% succ')),
         h('div', { 'class': 'l2' }, ftop.slice(0, 4).map(function (fn) {
           var st = canCard(oppId, pn, fn, type);
-          var tip = st === 'have' ? 'Add this card to the period' : st === 'build' ? 'Build the card and add it' : st === 'pass' ? 'Make a card for this pass in the Builder first' : 'Match this play to a run concept on the Import tab first';
+          var tip = st === 'have' ? 'Add this card to the period' : st === 'build' ? 'Build the card and add it' : st === 'buildpass' ? 'Make a starting card (formation only - draw the routes in the Builder) and add it' : st === 'nomatchform' ? 'Match this formation on the Import tab first' : 'Match this play to a run concept on the Import tab first';
           if (noPer) tip = 'Add a period first';
-          return h('button', { 'class': 'chip add ' + st, title: tip, disabled: noPer || st === 'pass' || st === 'nomatch', onclick: function () {
+          return h('button', { 'class': 'chip add ' + (st === 'buildpass' ? 'build' : st), title: tip, disabled: noPer || st === 'nomatchform' || st === 'nomatch', onclick: function () {
             var p = cardFor(oppId, pn, fn, type);
             if (!p) return SB.toast('No card for that play yet');
             api.add(dest(), p.id, 1);
@@ -173,7 +178,7 @@
       var ps = list.filter(function (x) { return x.play === pn; });
       var fn = top(count(ps, function (x) { return x.form; }))[0];
       return { pn: pn, fn: fn, n: ps.length, type: ps[0].type };
-    }).filter(function (x) { var st = canCard(oppId, x.pn, x.fn, x.type); return st === 'have' || st === 'build'; }).slice(0, 6);
+    }).filter(function (x) { var st = canCard(oppId, x.pn, x.fn, x.type); return st === 'have' || st === 'build' || st === 'buildpass'; }).slice(0, 6);
     if (addable.length) {
       var repsIn = h('input', { type: 'number', min: 1, max: 60, value: bulkReps, style: { width: '64px' }, onchange: function () { bulkReps = Math.max(1, +this.value || 1); } });
       box.appendChild(h('div', { 'class': 'bd-bulk' },

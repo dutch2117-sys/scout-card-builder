@@ -386,3 +386,18 @@ ul.built { margin: 6px 0 10px; padding-left: 20px; columns: 2; }
 .trash-row button { margin-left: auto; }
 .card .meta .sub.by { color: #64748b; font-style: italic; }
 .def-seg { margin-bottom: 4px; }
+
+/* ---------- Library: their plays vs. our cards ---------- */
+.lib-view { margin-bottom: 12px; }
+.check-kpis { max-width: 760px; }
+.check-table { border-collapse: collapse; width: 100%; max-width: 1000px; background: #fff; font-size: 14px; }
+.check-table th, .check-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
+.check-table th { background: #f1f5f9; font-size: 12px; text-transform: uppercase; letter-spacing: .3px; color: #475569; }
+.check-table tr.ok td { background: #f0fdf4; }
+.check-table .okmark { color: #15803d; font-weight: 700; }
+.warn-text { color: #b45309; }
+.check-kpis { grid-template-columns: repeat(3, 1fr); }
+.check-table .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; text-transform: uppercase; font-weight: 700; color: #334155; }
+.check-table .tag.run { background: #dcfce7; } .check-table .tag.pass { background: #dbeafe; }
+.fb-new { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0 4px; }
+.fb-new select { max-width: 320px; }

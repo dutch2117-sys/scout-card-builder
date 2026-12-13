@@ -13,10 +13,10 @@
   var SYNC_KEY = 'scoutCardBuilder.team.synced';
   var MODE_KEY = 'scoutCardBuilder.mode';
   var SDK = 'https://www.gstatic.com/firebasejs/13.5.0/';
-  var LISTS = ['plays', 'scripts', 'runbook', 'opponents'];
+  var LISTS = ['plays', 'scripts', 'runbook', 'opponents', 'formations'];
   var SINGLES = ['aliases', 'importMap', 'importDefaults'];
   var KINDS = LISTS.concat(['scout', 'shared']);
-  var TRASHED = { plays: 1, scripts: 1, runbook: 1 };
+  var TRASHED = { plays: 1, scripts: 1, runbook: 1, formations: 1 };
 
   /* state: off | loading | signedOut | checking | denied | ready | error */
   var cloud = SB.cloud = { state: 'off', user: null, role: null, team: null, pending: 0, failed: 0, backend: null };

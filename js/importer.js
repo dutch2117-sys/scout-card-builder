@@ -267,6 +267,32 @@
   };
 
 
+  /* a starting card for one of their PASS plays: formation, strength, hash and their numbers - the coach draws the routes */
+  SB.buildPassCard = function (oppId, pn, fn) {
+    var all = valid(scout()[oppId].snaps).filter(function (s) { return s.type === 'pass'; });
+    var ps = all.filter(function (s) { return s.play === pn && s.form === fn; });
+    var key = oppId + '|' + pn + '|' + fn;
+    var existing = SB.store.plays().filter(function (p) { return p.stats && p.stats.key === key; })[0];
+    var fa = SB.formationAlias(fn);
+    if (existing) return { id: existing.id, name: existing.name, have: true };
+    if (!fa.f) return null;
+    var strs = count(ps, function (s) { return s.str; }), hs = count(ps, function (s) { return s.hash; });
+    var pr = all.filter(function (s) { return s.play === pn; });
+    var stats = { source: 'hudl', type: 'pass', key: key, hudlPlay: pn, hudlForm: fn, imported: Date.now(),
+      snaps: ps.length, playSnaps: pr.length, totalPasses: all.length, share: SB.pct(pr.length, all.length),
+      avg: avg(ps), success: pctOf(ps, success), hashes: count(ps, function (s) { return s.hash; }), downs: count(ps, function (s) { return s.down ? ORD[s.down] : ''; }) };
+    stats.line = pr.length + ' of ' + all.length + ' passes (' + stats.share + '%)' + (stats.avg != null ? ' · ' + SB.fmt1(stats.avg) + ' avg' : '') +
+      ' · ' + stats.success + '% success · from this formation ' + ps.length + 'x';
+    var p = makeCard(fa, '', 'R', top(strs)[0] || '', oppId);
+    p.hash = pageHash(top(hs)[0] || 'M');
+    p.depth = 'pass';
+    p.name = title(pn) + ' - ' + SB.formationName(SB.formationById(fa.f));
+    p.stats = stats;
+    p.tags = ['scout', 'pass'];
+    SB.store.savePlay(p);
+    return { id: p.id, name: p.name };
+  };
+
   /* a card in the formation, turned so its strength is where they lined up, concept drawn the way they ran it */
   function makeCard(fa, conceptId, dir, str, oppId) {
     var bf = fitBackfield(fa.f, fa.bf || 'gun1_l');
@@ -282,7 +308,7 @@
     }
     var p = SB.newPlay(fa.f, bf, { opponentId: oppId });
     if (mirror) SB.mirrorPlay(p);
-    SB.applyRun(p, conceptId, SB.signOfSide(dir || 'R'), { stalk: SB.settings.stalk });   // Run Book drawing if there is one
+    if (conceptId) SB.applyRun(p, conceptId, SB.signOfSide(dir || 'R'), { stalk: SB.settings.stalk });   // Run Book drawing if there is one
     SB.defaultDefense(p);
     return p;
   }

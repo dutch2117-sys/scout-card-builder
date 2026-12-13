@@ -217,7 +217,7 @@
         tbl.appendChild(h('tr', {},
           h('td', { 'class': 'mini', style: { width: '110px' } }, p ? SB.renderPlaySvg(p, { theme: 'light', thumb: true, view: SB.settings.view }) : ''),
           h('td', {}, p ? h('a', { href: '#', onclick: function (e) { e.preventDefault(); SB.app.openPlay(p.id); } }, h('b', {}, p.name || SB.autoName(p))) : h('span', { 'class': 'muted' }, '(card was deleted)'),
-            p && p.stats ? h('div', { 'class': 'small muted' }, p.stats.playSnaps + ' runs (' + p.stats.share + '%)' + (p.stats.downs && p.stats.downs['3rd'] ? ' · ' + p.stats.downs['3rd'] + 'x on 3rd down' : '')) : null),
+            p && p.stats ? h('div', { 'class': 'small muted' }, p.stats.playSnaps + (p.stats.type === 'pass' ? ' passes (' : ' runs (') + p.stats.share + '%)' + (p.stats.downs && p.stats.downs['3rd'] ? ' · ' + p.stats.downs['3rd'] + 'x on 3rd down' : '')) : null),
           h('td', { 'class': 'small' }, nums.length ? 'Rep ' + nums.join(', ') : ''),
           h('td', { style: { whiteSpace: 'nowrap' } },
             h('span', { 'class': 'seg' },
