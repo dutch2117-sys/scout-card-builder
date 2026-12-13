@@ -54,16 +54,19 @@
   function coverage(oid) {
     var snaps = snapsOf(oid), rows = {};
     snaps.forEach(function (s) {
-      if (s.type !== 'run' && s.type !== 'pass') return;
+      if ((s.type !== 'run' && s.type !== 'pass') || !s.play || !s.form) return;
       var k = s.type + '|' + s.play + '|' + s.form;
       (rows[k] = rows[k] || { type: s.type, pn: s.play, fn: s.form, n: 0 }).n++;
     });
-    var out = { total: 0, covered: 0, combos: 0, have: 0, build: 0, nomatch: 0 };
+    var out = { total: 0, covered: 0, combos: 0, have: 0, build: 0, nomatch: 0, want: 0, open: 0 };
     Object.keys(rows).forEach(function (k) {
-      var r = rows[k], st = SB.canCard(oid, r.pn, r.fn, r.type);
+      var r = rows[k], st = SB.canCard(oid, r.pn, r.fn, r.type), mk = SB.store.mark(oid, k), v = mk && mk.v;
       out.combos++; out.total += r.n;
-      if (st === 'have') { out.have++; out.covered += r.n; }
-      else if (st === 'build' || st === 'buildpass') out.build++;
+      if (st === 'have') { out.have++; out.covered += r.n; return; }
+      if (v === 'want') out.want++;
+      if (!v) out.open++;
+      if (v === 'skip') return;
+      if (st === 'build' || st === 'buildpass') out.build++;
       else if (r.type === 'run' && st === 'nomatch') out.nomatch++;
     });
     out.forms = SB.formationsToDraw ? SB.formationsToDraw(snaps).length : 0;
@@ -97,7 +100,9 @@
     var scripts = (SB.store.data.scripts || []).filter(function (s) { return s.opponentId === oid; });
     function go(fn) { return function () { fn(); SB.renderLibrary(root); window.scrollTo(0, 0); }; }
     var steps = [];
-    if (cov && cov.build) steps.push(h('button', { 'class': 'btn small', onclick: go(function () { FOLDER = oid; VIEW = 'check'; }) }, cov.build + ' of their plays still need a card'));
+    if (cov && cov.want) steps.push(h('button', { 'class': 'btn small want-step', onclick: go(function () { SB.libraryCheck(oid, 'want'); }) }, '★ ' + cov.want + ' wanted play' + (cov.want === 1 ? '' : 's') + ' still need' + (cov.want === 1 ? 's' : '') + ' a card'));
+    if (cov && cov.open) steps.push(h('button', { 'class': 'btn small', onclick: go(function () { SB.libraryCheck(oid, 'open'); }) }, cov.open + ' play' + (cov.open === 1 ? '' : 's') + ' to decide: card or skip'));
+    if (cov && cov.build && !cov.want) steps.push(h('button', { 'class': 'btn small', onclick: go(function () { FOLDER = oid; VIEW = 'check'; }) }, cov.build + ' of their plays still need a card'));
     if (routes) steps.push(h('button', { 'class': 'btn small', onclick: go(function () { FOLDER = oid; VIEW = 'cards'; F.need = 'routes'; }) }, routes + (routes === 1 ? ' pass card still needs routes' : ' pass cards still need routes')));
     if (cov && cov.forms) steps.push(h('button', { 'class': 'btn small', onclick: function () { SB.app.showTab('formations'); } }, cov.forms + ' formation' + (cov.forms === 1 ? '' : 's') + ' to draw'));
     if (cov && cov.nomatch) steps.push(h('button', { 'class': 'btn small', onclick: function () { SB.app.showTab('import'); } }, cov.nomatch + ' run' + (cov.nomatch === 1 ? '' : 's') + ' not matched to a concept'));
@@ -308,7 +313,8 @@
 
 
   /* ---------------- their plays vs. our cards ---------------- */
-  var C = { opp: '', type: 'all', all: false };
+  var C = { opp: '', type: 'all', all: false, mark: 'all' };
+  SB.libraryCheck = function (opp, mark) { FOLDER = opp; VIEW = 'check'; C.opp = opp; C.mark = mark || 'all'; };
   function renderCheck(root) {
     var box = h('div', { 'class': 'check' });
     root.appendChild(box);
@@ -328,7 +334,9 @@
     }
     box.appendChild(h('div', { 'class': 'lib-filters' },
       h('select', { onchange: function () { C.opp = this.value; if (FOLDER && FOLDER !== '_all' && FOLDER !== '_none') FOLDER = this.value; redraw(); } }, opps.map(function (o) { return h('option', { value: o.id, selected: o.id === C.opp }, o.name); })),
-      seg('type', [['all', 'Runs & passes'], ['run', 'Runs'], ['pass', 'Passes']])));
+      seg('type', [['all', 'Runs & passes'], ['run', 'Runs'], ['pass', 'Passes']]),
+      h('span', { 'class': 'small', style: { marginLeft: '8px' } }, 'Show'),
+      seg('mark', [['all', 'All'], ['want', '★ Wanted'], ['open', 'Not decided'], ['skip', 'Skipped']])));
 
     var snaps = SB.validSnaps(scout[C.opp].snaps).filter(function (s) { return (s.type === 'run' || s.type === 'pass') && s.play && s.form; });
     var list = snaps.filter(function (s) { return C.type === 'all' || s.type === C.type; });
@@ -341,43 +349,66 @@
       r.n++; if (s.gain != null) { r.gain += s.gain; r.g++; }
     });
     var arr = Object.keys(rows).map(function (k) { return rows[k]; }).sort(function (a, b) { return b.n - a.n; });
-    arr.forEach(function (r) { r.st = SB.canCard(C.opp, r.pn, r.fn, r.type); });
+    arr.forEach(function (r) {
+      r.st = SB.canCard(C.opp, r.pn, r.fn, r.type);
+      r.key = r.type + '|' + r.pn + '|' + r.fn;
+      r.mk = SB.store.mark(C.opp, r.key);
+    });
     var have = arr.filter(function (r) { return r.st === 'have'; });
+    var wantNeed = arr.filter(function (r) { return r.mk && r.mk.v === 'want' && r.st !== 'have'; });
+    var undecided = arr.filter(function (r) { return !r.mk && r.st !== 'have'; });
     var covered = have.reduce(function (a, r) { return a + r.n; }, 0);
 
     box.appendChild(h('div', { 'class': 'bd-kpis check-kpis' },
       kpi(have.length + ' / ' + arr.length, 'play + formation combos have a card'),
       kpi(SB.pct(covered, list.length) + '%', 'of their ' + (C.type === 'run' ? 'runs' : C.type === 'pass' ? 'passes' : 'snaps') + ' are covered'),
-      kpi(arr.length - have.length, 'still need a card')));
+      kpi(wantNeed.length, '★ wanted, no card yet'),
+      kpi(undecided.length, 'not decided yet')));
 
-    var need = arr.filter(function (r) { return r.st === 'build' || r.st === 'buildpass'; });
+    var need = arr.filter(function (r) { return (r.st === 'build' || r.st === 'buildpass') && !(r.mk && r.mk.v === 'skip'); });
+    var wantBuild = need.filter(function (r) { return r.mk && r.mk.v === 'want'; });
     if (need.length) {
-      var top10 = need.slice(0, 10);
+      var top10 = wantBuild.length ? wantBuild : need.slice(0, 10);
       box.appendChild(h('div', { 'class': 'row', style: { display: 'flex', gap: '8px', alignItems: 'center', margin: '6px 0 10px', flexWrap: 'wrap' } },
         h('button', { 'class': 'btn primary', onclick: function () {
           var n = 0;
           top10.forEach(function (r) { if (SB.cardFor(C.opp, r.pn, r.fn, r.type)) n++; });
           SB.toast('Built ' + n + ' card' + (n === 1 ? '' : 's') + '. Pass cards have the formation only - draw the routes in the Builder.', 5000);
           redraw();
-        } }, 'Build the top ' + top10.length + ' missing cards'),
+        } }, wantBuild.length ? 'Build the ' + top10.length + ' wanted card' + (top10.length === 1 ? '' : 's') : 'Build the top ' + top10.length + ' missing cards'),
         h('span', { 'class': 'small muted' }, 'Runs are drawn from your Run Book / run templates. Pass cards start with the formation, strength, hash and their numbers - you draw the routes.')));
     }
 
-    var shown = C.all ? arr : arr.slice(0, 30);
+    var filtered = arr.filter(function (r) {
+      var v = r.mk && r.mk.v;
+      return C.mark === 'all' || (C.mark === 'open' ? !v && r.st !== 'have' : v === C.mark);
+    });
+    var shown = C.all ? filtered : filtered.slice(0, 30);
+    if (!filtered.length) box.appendChild(h('p', { 'class': 'muted' }, C.mark === 'want' ? 'No plays marked ★ Want yet.' : C.mark === 'skip' ? 'Nothing skipped.' : 'Every play here is decided.'));
     var tb = h('table', { 'class': 'check-table' },
-      h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Their play'), h('th', {}, 'Formation'), h('th', {}, 'Times'), h('th', {}, 'Avg gain'), h('th', {}, 'Card'))),
+      h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Their play'), h('th', {}, 'Formation'), h('th', {}, 'Times'), h('th', {}, 'Avg gain'), h('th', {}, 'Want a card?'), h('th', {}, 'Card'))),
       h('tbody', {}, shown.map(function (r, i) {
-        return h('tr', { 'class': r.st === 'have' ? 'ok' : '' },
+        return h('tr', { 'class': (r.st === 'have' ? 'ok' : '') + (r.mk && r.mk.v === 'skip' ? ' skipped' : '') + (r.mk && r.mk.v === 'want' && r.st !== 'have' ? ' wanted' : '') },
           h('td', {}, i + 1),
           h('td', {}, h('b', {}, T(r.pn)), ' ', h('span', { 'class': 'tag ' + r.type }, r.type)),
           h('td', {}, T(r.fn)),
           h('td', {}, r.n + 'x', h('span', { 'class': 'muted small' }, ' ' + SB.pct(r.n, nType[r.type]) + '% of ' + r.type + 'es'.slice(r.type === 'run' ? 1 : 0))),
           h('td', {}, r.g ? SB.fmt1(r.gain / r.g) : '-'),
-          h('td', {}, cell(r)));
+          h('td', {}, markCell(r)),
+          h('td', {}, r.mk && r.mk.v === 'skip' && r.st !== 'have' ? h('span', { 'class': 'small muted' }, 'Skipped') : cell(r)));
       })));
-    box.appendChild(tb);
-    if (arr.length > 30) box.appendChild(h('button', { 'class': 'btn small', style: { marginTop: '8px' }, onclick: function () { C.all = !C.all; redraw(); } },
-      C.all ? 'Show the top 30 only' : 'Show all ' + arr.length + ' (the rest ran once or twice)'));
+    if (filtered.length) box.appendChild(tb);
+    function markCell(r) {
+      var v = r.mk && r.mk.v;
+      function set(nv) { return function () { SB.store.setMark(C.opp, r.key, v === nv ? '' : nv); redraw(); }; }
+      return h('div', { 'class': 'mark-cell' },
+        h('span', { 'class': 'seg' },
+          h('button', { 'class': 'btn small want' + (v === 'want' ? ' on' : ''), title: 'We want a card for this play', onclick: set('want') }, '★ Want'),
+          h('button', { 'class': 'btn small' + (v === 'skip' ? ' on' : ''), title: 'Not worth a card', onclick: set('skip') }, 'Skip')),
+        r.mk ? h('div', { 'class': 'small muted' }, (r.mk.by ? r.mk.by + ', ' : '') + ago(r.mk.at)) : null);
+    }
+    if (filtered.length > 30) box.appendChild(h('button', { 'class': 'btn small', style: { marginTop: '8px' }, onclick: function () { C.all = !C.all; redraw(); } },
+      C.all ? 'Show the top 30 only' : 'Show all ' + filtered.length + (C.mark === 'all' ? ' (the rest ran once or twice)' : '')));
 
     function cell(r) {
       if (r.st === 'have') {

@@ -27,6 +27,7 @@
       plays: [],            // play objects (see CLAUDE.md)
       scripts: [],          // practice scripts
       formations: [],       // the coach's own formations (formbuilder.js), added to every formation menu
+      marks: [],            // a coach's call on one of their plays: {id, opp, key:'type|play|form', v:'want'|'skip', by, at} (Library)
       runbook: [],          // Run Book: the coach's drawing of each run per formation (runbook.js)
       aliases: { formation: {}, play: {} }, // Hudl name -> {f: formation id, bf: backfield id} / run concept id ('' = no card)
       importMap: null,      // our field -> their column header (remembered)
@@ -128,6 +129,24 @@
 
   /* ---------- opponents ---------- */
   store.opponents = function () { return store.data.opponents; };
+
+  /* ---------- want / skip calls on their plays (one item each, so two coaches never overwrite each other) ---------- */
+  store.markId = function (opp, key) {
+    var s = opp + '|' + key, a = 5381, b = 52711;
+    for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); a = (Math.imul(a, 33) ^ c) >>> 0; b = (Math.imul(b, 31) ^ c) >>> 0; }
+    return 'm_' + a.toString(36) + b.toString(36);
+  };
+  store.mark = function (opp, key) {
+    var id = store.markId(opp, key);
+    return store.data.marks.filter(function (m) { return m.id === id; })[0] || null;
+  };
+  store.setMark = function (opp, key, v) {
+    var id = store.markId(opp, key);
+    store.data.marks = store.data.marks.filter(function (m) { return m.id !== id; });
+    if (v) store.data.marks.push({ id: id, opp: opp, key: key, v: v, at: Date.now(),
+      by: SB.cloud && SB.cloud.user ? (SB.cloud.user.name || SB.cloud.user.email) : "" });
+    store.save();
+  };
   store.opponentName = function (id) {
     var o = store.data.opponents.filter(function (x) { return x.id === id; })[0];
     return o ? o.name : '';
@@ -178,6 +197,12 @@
       });
       (d.scripts || []).forEach(function (s) {
         if (!store.data.scripts.some(function (x) { return x.id === s.id; })) store.data.scripts.push(s);
+      });
+      (d.marks || []).forEach(function (m) {
+        var nid = oppMap[m.opp]; if (!nid) return;
+        var id = store.markId(nid, m.key), same = store.data.marks.filter(function (x) { return x.id === id; })[0];
+        if (!same) store.data.marks.push(Object.assign({}, m, { id: id, opp: nid }));
+        else if ((m.at || 0) > (same.at || 0)) Object.assign(same, m, { id: id, opp: nid });
       });
       (d.formations || []).forEach(function (t) {
         var same = store.data.formations.filter(function (x) { return x.id === t.id; })[0];
