@@ -147,6 +147,20 @@
       }
     }
 
+    // ---- defense (open circles; defense.js)
+    if (play.defense && play.defense.players && play.defense.players.length) {
+      var dg = el('g', { 'class': 'defense' }, svg);
+      var dStroke = th.bwPlayers ? '#000000' : th.bg === '#ffffff' ? '#b91c1c' : '#fecaca';
+      var dFill = th.bg === '#ffffff' ? '#ffffff' : 'rgba(255,255,255,.12)';
+      play.defense.players.forEach(function (d) {
+        var s = self.toScreen(d.x, d.y), sel = state.selDef === d.id;
+        var g = el('g', { 'data-def': d.id, style: 'cursor:pointer' }, dg);
+        if (sel) el('circle', { cx: s.x, cy: s.y, r: 15.5, fill: 'none', stroke: '#fde047', 'stroke-width': 3 }, g);
+        el('circle', { cx: s.x, cy: s.y, r: 10.6, fill: dFill, stroke: dStroke, 'stroke-width': 2.2 }, g);
+        el('circle', { cx: s.x, cy: s.y, r: 16.6, fill: 'transparent', 'data-def': d.id }, g);
+      });
+    }
+
     // ---- players
     var pg = el('g', { 'class': 'players' }, svg);
     play.players.forEach(function (p) { self.drawPlayer(pg, p, th, state, thumb); });
@@ -321,6 +335,7 @@
     (play.players || []).forEach(function (p) { mx = Math.max(mx, Math.abs(p.x)); });
     (play.assignments || []).forEach(function (a) { a.pts.forEach(function (q) { mx = Math.max(mx, Math.abs(q.x)); }); });
     (play.texts || []).forEach(function (t) { mx = Math.max(mx, Math.abs(SB.textPos(play, t).x) + 2.5); });
+    if (play.defense) (play.defense.players || []).forEach(function (d) { mx = Math.max(mx, Math.abs(d.x)); });
     var half = Math.ceil(SB.clamp(mx + 2.5, 12, SB.VIEW.xmax));
     return { xmin: -half, xmax: half, ymin: ymin, ymax: SB.DEPTHS[play.depth] || SB.DEPTHS.run };
   };

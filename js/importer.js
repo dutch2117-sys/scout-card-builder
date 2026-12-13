@@ -283,6 +283,7 @@
     var p = SB.newPlay(fa.f, bf, { opponentId: oppId });
     if (mirror) SB.mirrorPlay(p);
     SB.applyRun(p, conceptId, SB.signOfSide(dir || 'R'), { stalk: SB.settings.stalk });   // Run Book drawing if there is one
+    SB.defaultDefense(p);
     return p;
   }
 

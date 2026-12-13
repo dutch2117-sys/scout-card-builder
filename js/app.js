@@ -199,6 +199,19 @@
       'Strength: ', h('b', {}, ts === 0 ? 'balanced' : 'offense ' + (SB.offSide(ts) === 'R' ? 'right' : 'left')),
       P.players.length !== 11 ? h('div', { style: { color: 'var(--bad)', fontWeight: 600 } }, P.players.length + ' players on the field - pick a different backfield') : null));
 
+    // ---- defense (defense.js)
+    if (P.formation) {
+      root.appendChild(h('h3', {}, 'Defense'));
+      var cur = P.defense && P.defense.front || '';
+      root.appendChild(h('div', { 'class': 'row seg def-seg' }, [['', 'None'], ['base', 'Base'], ['tiger', 'Tiger']].map(function (o) {
+        return h('button', { 'class': 'btn small' + (cur === o[0] ? ' on' : ''), title: o[0] ? 'Line up our ' + o[1] + ' front against this formation' : 'No defense on this card',
+          onclick: function () { change(function () { SB.placeDefense(P, o[0]); }); } }, o[1]);
+      })));
+      root.appendChild(h('div', { 'class': 'small muted' }, cur
+        ? 'Open circles on the field. Drag any of them to line them up the way you want; click one to remove it or line the front up again.'
+        : 'No defense shown on this card.'));
+    }
+
     // ---- run concept
     root.appendChild(h('h3', {}, 'Run concept'));
     if (!P.formation) root.appendChild(h('div', { 'class': 'small muted' }, 'Pick a formation first, then a run concept draws the blocking and the run for you.'));
@@ -272,6 +285,8 @@
       SB.buildPlayers(P);
       if (concept) SB.applyRun(P, concept.id, concept.dir, { stalk: SB.settings.stalk, exact: true });
       else P.concept = null;
+      if (P.defense === undefined) SB.defaultDefense(P);   // first formation on a new card
+      else SB.refitDefense(P);                             // line the front up on the new formation
     });
     if (had && !concept) SB.toast('Lines were cleared for the new formation (Undo to go back)', 3200);
   }
@@ -394,6 +409,8 @@
       field('Offense\'s right on the formation sheets', select('sheetView', [['defense', 'Left side of the page (drawn from the defense\'s view)'], ['offense', 'Right side of the page (drawn from the offense\'s view)']], function () {
         if (app.play) { SB.relabel(app.play, true); app.editor.renderAll(); renderSide(); }
       }), 'Decides which tackle is LT/RT, which receiver is X/Z, and how "Right/Left" from Hudl is placed.'),
+      field('Defense on new cards', select('defense', [['base', 'Base'], ['tiger', 'Tiger'], ['', 'No defense']]),
+        'Cards you already have keep what they show. Change any card in the Builder under Defense.'),
       field('Print color', select('printColor', [['bw', 'Black & white'], ['color', 'Color']])),
       field('Printed page', select('orientation', [['landscape', 'Landscape (sideways) - one card per page'], ['portrait', 'Portrait (tall) - one card per page']]))));
 

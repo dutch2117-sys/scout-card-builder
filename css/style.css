@@ -385,3 +385,4 @@ ul.built { margin: 6px 0 10px; padding-left: 20px; columns: 2; }
 .trash-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px solid #e2e8f0; }
 .trash-row button { margin-left: auto; }
 .card .meta .sub.by { color: #64748b; font-style: italic; }
+.def-seg { margin-bottom: 4px; }

@@ -76,6 +76,7 @@
   };
   Editor.prototype.fixSel = function () {
     if (this.sel.tid && !this.text(this.sel.tid)) this.sel.tid = null;
+    if (this.sel.did && !this.def(this.sel.did)) this.sel.did = null;
     if (this.sel.aid && !this.assign(this.sel.aid)) this.sel.aid = null;
     if (this.sel.pid && !this.player(this.sel.pid)) this.sel.pid = null;
   };
@@ -93,6 +94,7 @@
     setTimeout(function () { var ta = self.trayEl.querySelector('textarea'); if (ta) ta.focus(); }, 30);
   };
   Editor.prototype.player = function (id) { return SB.getPlayer(this.play, id); };
+  Editor.prototype.def = function (id) { return ((this.play.defense && this.play.defense.players) || []).filter(function (d) { return d.id === id; })[0]; };
   Editor.prototype.assign = function (id) { return this.play.assignments.filter(function (a) { return a.id === id; })[0]; };
   Editor.prototype.select = function (pid, aid) {
     this.sel = { pid: pid || null, aid: aid || null };
@@ -115,7 +117,7 @@
   Editor.prototype.render = function () {
     if (!this.play) return;
     this.field.draw(this.play, {
-      theme: 'field', view: SB.settings.view, selPlayer: this.sel.pid, selAssign: this.sel.aid, selText: this.sel.tid,
+      theme: 'field', view: SB.settings.view, selPlayer: this.sel.pid, selAssign: this.sel.aid, selText: this.sel.tid, selDef: this.sel.did,
       handles: this.tool === 'select', preview: this.preview, box: this.lockBox
     });
   };
@@ -138,7 +140,7 @@
     e.preventDefault();
     var t = e.target, w = this.field.clientToWorld(e.clientX, e.clientY);
     var hi = attr(t, 'data-handle'), mi = attr(t, 'data-mid'), haid = attr(t, 'data-aid');
-    var pid = attr(t, 'data-player'), aid = attr(t, 'data-assign'), tid = attr(t, 'data-text');
+    var pid = attr(t, 'data-player'), aid = attr(t, 'data-assign'), tid = attr(t, 'data-text'), did = attr(t, 'data-def');
     // an empty text box goes away when you click somewhere else
     var prevT = this.sel.tid && this.text(this.sel.tid);
     if (prevT && !String(prevT.text || '').trim() && tid !== prevT.id) this.play.texts.splice(this.play.texts.indexOf(prevT), 1);
@@ -149,6 +151,13 @@
     if (this.tool === 'text' && !tid) {
       this.lockBox = null;
       this.addText(w, pid);
+      return;
+    }
+    if (did && this.tool !== 'draw' && this.tool !== 'text') {
+      var dd = this.def(did);
+      this.sel = { pid: null, aid: null, did: did };
+      this.drag = { type: 'def', did: did, start: w, orig: { x: dd.x, y: dd.y }, before: before };
+      this.render(); this.renderTray();
       return;
     }
     if (tid) {
@@ -215,6 +224,9 @@
       var p = this.player(d.pid);
       p.x = SB.round(d.orig.x + dx, 2); p.y = SB.round(d.orig.y + dy, 2);
       d.lines.forEach(function (l) { l.a.pts = l.pts.map(function (q) { return { x: SB.round(q.x + dx, 2), y: SB.round(q.y + dy, 2) }; }); });
+    } else if (d.type === 'def') {
+      var df = this.def(d.did);
+      df.x = SB.round(d.orig.x + snap(w.x - d.start.x), 2); df.y = SB.round(d.orig.y + snap(w.y - d.start.y), 2);
     } else if (d.type === 'text') {
       var tt = this.text(d.tid);
       tt.x = SB.round(d.orig.x + snap(w.x - d.start.x), 2); tt.y = SB.round(d.orig.y + snap(w.y - d.start.y), 2);
@@ -274,6 +286,11 @@
 
   Editor.prototype.deleteSel = function () {
     var s = this.sel;
+    if (s.did) {
+      this.change(function () { this.play.defense.players = this.play.defense.players.filter(function (d) { return d.id !== s.did; }); });
+      this.sel.did = null; this.renderAll();
+      return;
+    }
     if (s.tid) {
       this.change(function () { this.play.texts = this.play.texts.filter(function (t) { return t.id !== s.tid; }); });
       this.sel.tid = null; this.renderAll();
@@ -345,6 +362,8 @@
     var p = this.sel.pid && this.player(this.sel.pid);
     var tx = this.sel.tid && this.text(this.sel.tid);
     if (tx) return this.trayText(T, tx);
+    var df = this.sel.did && this.def(this.sel.did);
+    if (df) return this.trayDef(T, df);
     if (a) return this.trayLine(T, a);
     if (p) return this.trayPlayer(T, p);
     T.appendChild(h('div', { 'class': 'hint', html:
@@ -353,8 +372,22 @@
         : this.tool === 'draw'
         ? '<b>Draw tool:</b> press on a player and drag to draw his line. Lift to finish. Press <kbd>Esc</kbd> or click <b>Select / move</b> when done.'
         : '<b>Click a player</b> to give him a route, block or QB action. <b>Drag a player</b> to move him (his lines move too). ' +
+          (this.play.defense && this.play.defense.players.length ? '<b>Drag a defender</b> (open circle) to line him up where you want. ' : '') +
           '<b>Click a line</b> to change it: drag the yellow dots, click a small dot to add a bend. ' +
           '<kbd>Delete</kbd> removes the selected line. <kbd>Ctrl/Cmd+Z</kbd> undo.' }));
+  };
+
+  /* tray for a selected defender */
+  Editor.prototype.trayDef = function (T, d) {
+    var self = this, D = this.play.defense;
+    T.appendChild(h('div', { 'class': 'head' },
+      h('span', { 'class': 'title' }, 'Defender'), h('span', { 'class': 'muted small' }, ' (' + SB.frontName(D.front) + ' front) - drag him to move him.'),
+      h('span', { style: { flex: 1 } }),
+      h('button', { 'class': 'btn small warn', onclick: function () { self.deleteSel(); } }, 'Remove this defender'),
+      h('button', { 'class': 'btn small', onclick: function () {
+        self.change(function () { SB.placeDefense(self.play, D.front || 'base'); }); self.sel.did = null; self.renderAll();
+      } }, 'Line up the whole front again'),
+      h('button', { 'class': 'btn small', onclick: function () { self.select(null); } }, 'Done')));
   };
 
   /* tray for a selected text box */

@@ -12,7 +12,8 @@
     hashStd: 'HS',          // HS | NCAA | NFL
     orientation: 'landscape',
     printColor: 'bw',       // printed cards: 'bw' (coach's choice) | 'color'. The screen is always in color.
-    stalk: true,            // concepts draw receiver stalk blocks
+    stalk: true,
+    defense: 'base',        // front put on new cards: 'base' | 'tiger' | '' (none) - defense.js            // concepts draw receiver stalk blocks
     routeNames: {}          // custom names for route numbers, e.g. {6: 'Square-in'}
   };
 
