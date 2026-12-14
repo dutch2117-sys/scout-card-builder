@@ -494,3 +494,15 @@ button.link { background: none; border: 0; padding: 2px 0; color: #1d4ed8; text-
 .season-tile { padding: 12px 14px; cursor: pointer; }
 .season-tile:hover { border-color: var(--navy); }
 .season-tile .nm { font-weight: 700; margin-bottom: 4px; }
+
+/* ---------- builder: field fills the screen, tray in a bar on the right ---------- */
+.stage-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+@media (min-width: 1000px) {
+  .stage-body { flex-direction: row; }
+  .stage-body .tray { height: auto; width: 340px; flex: none; border-top: 0; border-left: 1px solid var(--line); padding: 10px 12px; }
+  .stage-body .tray .head { padding-right: 0; }
+  .stage-body .tray .chips { flex-wrap: wrap; }
+  .stage-body .tray .chip { min-width: 58px; }
+  .stage-body .tray .seg { flex-wrap: nowrap; }
+}
+.stage-body .field-wrap { padding: 6px; }

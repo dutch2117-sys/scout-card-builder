@@ -62,7 +62,7 @@
   function draw() {
     var it = P.items[P.i], p = it.play, m = SB.cardMeta(p), el = P.el;
     el.innerHTML = '';
-    var svg = SB.renderPlaySvg(p, { theme: 'field', view: SB.settings.view });
+    var svg = SB.renderPlaySvg(p, { theme: 'field', view: SB.settings.view, full: Math.max(1, window.innerWidth / Math.max(300, window.innerHeight - 140)) });
     function btn(label, title, fn, dis) {
       return h('button', { 'class': 'pbtn', title: title, disabled: dis, onclick: function (e) { e.stopPropagation(); fn(); }, onpointerup: function (e) { e.stopPropagation(); } }, label);
     }

@@ -113,12 +113,18 @@
   Editor.prototype.screenRight = function () { return SB.settings.view === 'offense' ? -1 : 1; };
 
   /* ---------------- render ---------------- */
+  Editor.prototype.traySide = function () { return window.matchMedia && window.matchMedia('(min-width: 1000px)').matches; };
+  /* the field fills the space it has: width / height of the field area */
+  Editor.prototype.fieldAspect = function () {
+    var w = this.field.svg.parentNode, W = w && w.clientWidth - 20, H = w && w.clientHeight - 20;
+    return W > 50 && H > 50 ? W / H : 1.6;
+  };
   Editor.prototype.renderAll = function () { this.render(); this.renderToolbar(); this.renderTray(); };
   Editor.prototype.render = function () {
     if (!this.play) return;
     this.field.draw(this.play, {
       theme: 'field', view: SB.settings.view, selPlayer: this.sel.pid, selAssign: this.sel.aid, selText: this.sel.tid, selDef: this.sel.did,
-      handles: this.tool === 'select', preview: this.preview, box: this.lockBox, grid: !!SB.settings.grid
+      handles: this.tool === 'select', preview: this.preview, box: this.lockBox, grid: !!SB.settings.grid, full: this.fieldAspect()
     });
   };
 
@@ -130,6 +136,8 @@
     svg.addEventListener('pointerup', function (e) { self.up(e); });
     svg.addEventListener('pointercancel', function (e) { self.up(e); });
     document.addEventListener('keydown', function (e) { self.key(e); });
+    var rt = null;
+    window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { if (self.play && self.isActive() && !self.drag) self.render(); }, 120); });
   };
   function attr(t, name) {
     var n = t && t.closest ? t.closest('[' + name + ']') : null;
@@ -365,7 +373,7 @@
     if (!T || !this.play) return;
     T.innerHTML = '';
     T.classList.toggle('tall', !!this.trayTall);
-    T.appendChild(h('button', { 'class': 'tray-grip', title: this.trayTall ? 'Make the tray smaller' : 'Pull the tray up (more room for routes and options)',
+    if (!this.traySide()) T.appendChild(h('button', { 'class': 'tray-grip', title: this.trayTall ? 'Make the tray smaller' : 'Pull the tray up (more room for routes and options)',
       onclick: function () { self.trayTall = !self.trayTall; self.renderTray(); } }, this.trayTall ? '▼ Smaller' : '▲ Bigger'));
     var a = this.sel.aid && this.assign(this.sel.aid);
     var p = this.sel.pid && this.player(this.sel.pid);

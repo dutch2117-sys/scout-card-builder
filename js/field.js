@@ -5,7 +5,7 @@
   var K = 20; // px per yard in the SVG viewBox
 
   SB.THEMES = {
-    field: { bg: '#2d6a3e', stripe: '#2a6439', line: 'rgba(255,255,255,.35)', hash: 'rgba(255,255,255,.55)', side: '#ffffff', los: '#4fc3f7', text: 'rgba(255,255,255,.55)', run: null, block: '#ffffff', halo: 'rgba(0,0,0,.55)', ink: '#ffffff' },
+    field: { bg: '#2d6a3e', stripe: '#33774a', line: 'rgba(255,255,255,.35)', hash: 'rgba(255,255,255,.55)', side: '#ffffff', los: '#4fc3f7', text: 'rgba(255,255,255,.55)', run: null, block: '#ffffff', halo: 'rgba(0,0,0,.55)', ink: '#ffffff' },
     light: { bg: '#ffffff', stripe: '#ffffff', line: '#cfd6dd', hash: '#9aa5b1', side: '#6b7785', los: '#1d4ed8', text: '#8a94a0', run: null, block: '#111827', halo: 'rgba(255,255,255,.9)', ink: '#111827' },
     bw: { bg: '#ffffff', stripe: '#ffffff', line: '#d4d4d4', hash: '#8a8a8a', side: '#555555', los: '#000000', text: '#777777', run: '#000000', block: '#000000', halo: 'rgba(255,255,255,.9)', ink: '#000000', bwPlayers: true }
   };
@@ -63,13 +63,15 @@
 
   Field.prototype.toScreen = function (wx, wy) {
     var V = this.V;
-    if (this.view === 'offense') return { x: (V.xmax - wx) * K, y: (V.ymax - wy) * K };
-    return { x: (wx - V.xmin) * K, y: (wy - V.ymin) * K };
+    var k = this.k || K;
+    if (this.view === 'offense') return { x: (V.xmax - wx) * k, y: (V.ymax - wy) * k };
+    return { x: (wx - V.xmin) * k, y: (wy - V.ymin) * k };
   };
   Field.prototype.toWorld = function (sx, sy) {
     var V = this.V;
-    if (this.view === 'offense') return { x: V.xmax - sx / K, y: V.ymax - sy / K };
-    return { x: sx / K + V.xmin, y: sy / K + V.ymin };
+    var k = this.k || K;
+    if (this.view === 'offense') return { x: V.xmax - sx / k, y: V.ymax - sy / k };
+    return { x: sx / k + V.xmin, y: sy / k + V.ymin };
   };
   Field.prototype.clientToWorld = function (cx, cy) {
     var pt = this.svg.createSVGPoint();
@@ -94,8 +96,10 @@
     this.bx = bx;
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     // per-play window: run cards are short, pass cards are taller
-    var V = this.V = state.box || SB.viewBox(play);
-    var W = this.W = (V.xmax - V.xmin) * K, H = this.H = (V.ymax - V.ymin) * K;
+    // full: the whole field width (sideline to sideline), stretched top to bottom to fill the screen (aspect = width / height)
+    this.k = state.full ? 13 : K;   // fewer px per yard = players and lines look bigger on the wide field
+    var V = this.V = state.box || (state.full ? SB.fullBox(play, state.full) : SB.viewBox(play));
+    var W = this.W = (V.xmax - V.xmin) * this.k, H = this.H = (V.ymax - V.ymin) * this.k;
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     var thumb = !!state.thumb;
 
@@ -103,13 +107,37 @@
 
     // ---- field markings (field-x -> ball-relative = fx - bx)
     var g = el('g', { 'class': 'field-art' }, svg);
+    // stripes every 5 yards, like a mowed field
+    if (th.stripe !== th.bg && !thumb) {
+      for (var sy = Math.floor(V.ymin / 5) * 5; sy < V.ymax; sy += 5) {
+        if ((sy / 5) % 2 === 0) continue;
+        var s1 = this.toScreen(V.xmin, sy), s2 = this.toScreen(V.xmax, Math.min(sy + 5, V.ymax));
+        el('rect', { x: Math.min(s1.x, s2.x), y: Math.min(s1.y, s2.y), width: Math.abs(s2.x - s1.x), height: Math.abs(s2.y - s1.y), fill: th.stripe }, g);
+      }
+    }
+    // big field numbers (yards from the line of scrimmage), on the numbers 9 yd in from each sideline, turned like a real field
+    if (state.full && !thumb) {
+      var numIn = 9, nh = 2;   // top of the numbers 9 yd from the sideline, numbers 2 yd tall
+      for (var nd = 5; nd <= V.ymax - 1; nd += 5) {
+        [-1, 1].forEach(function (side) {
+          var fx = side * (SB.FIELD.halfWidth - numIn - nh / 2) - bx;
+          if (fx < V.xmin || fx > V.xmax) return;
+          var c = self.toScreen(fx, nd);
+          var scrSide = (self.toScreen(fx + side, nd).x - c.x) > 0 ? 1 : -1;   // which way the sideline is on screen
+          var t = el('text', { x: c.x, y: c.y, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: 'rgba(255,255,255,.5)',
+            'font-size': nh * self.k * (nd % 10 ? 0.8 : 1.25), 'font-weight': 800, 'font-family': 'system-ui,sans-serif', 'letter-spacing': '2',
+            transform: 'rotate(' + (scrSide > 0 ? 90 : -90) + ' ' + c.x.toFixed(1) + ' ' + c.y.toFixed(1) + ')', 'pointer-events': 'none' }, g);
+          t.textContent = nd;
+        });
+      }
+    }
     // yard lines every 5 yds from LOS
-    for (var d = -10; d <= 30; d += 5) {
+    for (var d = -15; d <= 60; d += 5) {
       if (d < V.ymin || d > V.ymax) continue;
       if (d === 0) continue;
       var a = this.toScreen(V.xmin, d), b = this.toScreen(V.xmax, d);
       el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: th.line, 'stroke-width': 1 }, g);
-      if (!thumb && d > 0) {
+      if (!thumb && d > 0 && !state.full) {
         var tp = this.toScreen(V.xmin + 0.5, d);
         var t = el('text', { x: this.view === 'offense' ? tp.x - 18 : tp.x + 4, y: tp.y - 3, fill: th.text, 'font-size': 11, 'font-family': 'system-ui,sans-serif' }, g);
         t.textContent = d;
@@ -364,6 +392,21 @@
     if (play.defense) (play.defense.players || []).forEach(function (d) { mx = Math.max(mx, Math.abs(d.x)); });
     var half = Math.ceil(SB.clamp(mx + 2.5, 12, 30));   // wide splits widen the window
     return { xmin: -half, xmax: half, ymin: ymin, ymax: SB.DEPTHS[play.depth] || SB.DEPTHS.run };
+  };
+
+  /* the whole field, sideline to sideline, as tall as the screen allows (aspect = screen width / height) */
+  SB.fullBox = function (play, aspect) {
+    var b = SB.viewBox(play);
+    var hashX = SB.FIELD.hashes[(SB.settings && SB.settings.hashStd) || 'HS'] || 8.9;
+    var bx = play.hash === 'L' ? -hashX : play.hash === 'R' ? hashX : 0;
+    var half = SB.FIELD.halfWidth + 1.2;
+    var x0 = -half - bx, x1 = half - bx, y0 = b.ymin, y1 = b.ymax;
+    x0 = Math.min(x0, b.xmin); x1 = Math.max(x1, b.xmax);
+    var w = x1 - x0, need = w / (aspect || 1.6), have = y1 - y0;
+    need = Math.min(need, 48);   // a tall portrait screen still shows a sensible piece of field
+    if (need > have) { var ex = need - have; y0 -= ex * 0.2; y1 += ex * 0.8; }
+    else { var ew = have * (aspect || 1.6) - w; x0 -= ew / 2; x1 += ew / 2; }
+    return { xmin: x0, xmax: x1, ymin: y0, ymax: y1 };
   };
 
   SB.Field = Field;
