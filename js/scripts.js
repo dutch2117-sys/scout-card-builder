@@ -138,7 +138,7 @@
       list.length ? h('select', { style: { width: 'auto', minWidth: '240px' }, onchange: function () { cur = this.value; draw(); } },
         list.map(function (s) { return h('option', { value: s.id, selected: s.id === cur }, scriptTitle(s) + (s.date ? '  (' + s.date + ')' : '')); })) : null,
       h('button', { 'class': 'btn primary', onclick: function () {
-        var opp = cur && getScript(cur) ? getScript(cur).opponentId : (SB.store.opponents()[0] || {}).id;
+        var opp = (SB.thisWeek && SB.thisWeek()) || (cur && getScript(cur) ? getScript(cur).opponentId : (SB.store.opponents()[0] || {}).id);
         cur = SB.newScript(opp).id; draw();
       } }, '+ New script'),
       cur ? h('button', { 'class': 'btn', onclick: function () {

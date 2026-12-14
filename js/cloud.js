@@ -17,7 +17,7 @@
   var MODE_KEY = 'scoutCardBuilder.mode';
   var SDK = 'https://www.gstatic.com/firebasejs/13.5.0/';
   var LISTS = ['plays', 'scripts', 'runbook', 'opponents', 'formations', 'marks'];
-  var SINGLES = ['importMap', 'importDefaults'];
+  var SINGLES = ['importMap', 'importDefaults', 'week'];
   var KINDS = LISTS.concat(['scout', 'shared', 'alias']);   // alias: one document per Hudl name you matched
   var TRASHED = { plays: 1, scripts: 1, runbook: 1, formations: 1 };
 

@@ -27,7 +27,25 @@
     teamLabel();
   }
 
-  function teamLabel() { SB.$('#teamLabel').textContent = SB.settings.teamName || ''; }
+  function teamLabel() { SB.$('#teamLabel').textContent = SB.settings.teamName || ''; weekPicker(); }
+
+  /* top bar: this week's opponent (shared with the staff) */
+  function weekPicker() {
+    var sel = SB.$('#weekSel');
+    if (!sel) return;
+    var wk = SB.thisWeek ? SB.thisWeek() : '';
+    sel.innerHTML = '';
+    sel.appendChild(h('option', { value: '' }, 'No opponent'));
+    SB.store.opponents().forEach(function (o) { sel.appendChild(h('option', { value: o.id, selected: o.id === wk }, o.name)); });
+    sel.value = wk;
+    sel.parentNode.classList.toggle('set', !!wk);
+    sel.onchange = function () {
+      SB.setThisWeek(this.value);
+      SB.toast(this.value ? 'This week: ' + SB.store.opponentName(this.value) : 'No opponent this week');
+      redrawTab({ kinds: { week: 1 }, plays: {}, by: {} });
+    };
+  }
+  app.weekPicker = weekPicker;
 
   /* another coach changed something (cloud.js), or the store switched between team / this computer */
   var lastEdit = 0, refreshWaiting = null;
@@ -41,6 +59,7 @@
       if (!p) SB.toast('Another coach deleted the card you have open. It will be saved again if you keep editing.', 6000);
       else if (Date.now() - lastEdit > 4000) { setPlay(SB.clone(p)); app.editor.render(); }
     }
+    weekPicker();
     var who = Object.keys(c.by || {});
     if (who.length && !c.switched) SB.toast('Updated by ' + who.join(', '), 2500);
     redrawTab(c);
@@ -144,7 +163,7 @@
 
   /* ---------------- current card ---------------- */
   app.newPlay = function (quiet) {
-    var opp = app.play ? app.play.opponentId : '';
+    var opp = app.play && app.play.opponentId ? app.play.opponentId : (SB.thisWeek ? SB.thisWeek() : '');
     var p = SB.newPlay('', '', { opponentId: opp });   // blank: the 5 linemen only
     setPlay(p);
     if (!quiet) { app.showTab('builder'); SB.toast('New card'); }
@@ -159,6 +178,7 @@
   app.onDeleted = function (id) { if (app.play && app.play.id === id) app.newPlay(true); };
   function setPlay(p) {
     app.play = p;
+    app.routeLeft = '';
     tellEditing();
     if (p.concept) app.conceptId = p.concept.id;
     try { localStorage.setItem(CUR_KEY, p.id); } catch (e) { /* ignore */ }
@@ -282,6 +302,51 @@
     root.appendChild(h('div', { 'class': 'small muted', style: { marginTop: '4px' } },
       c && c.family === 'Misc' ? 'This template is a rough guess - check it against your sheet and fix the lines.' : 'The template is a starting point. Click any player or line to change it.'));
     if (P.concept) root.appendChild(h('div', { 'class': 'info', style: { marginTop: '6px' } }, 'On this card: ', h('b', {}, SB.conceptLabel(P)), P.concept.abbr ? ' (' + P.concept.abbr + ')' : ''));
+    }
+
+    // ---- pass: type routes + pass concepts
+    root.appendChild(h('h3', {}, 'Pass'));
+    if (!P.formation) root.appendChild(h('div', { 'class': 'small muted' }, 'Pick a formation first.'));
+    else passSection();
+    function passSection() {
+      var box = h('input', { type: 'text', 'data-k': 'routes', placeholder: 'Type routes: X8 Z9 Y6 H1', value: app.routeLeft || '',
+        title: 'A player letter and a route number (0-9) or name: X8, Z go, Y stick, R swing',
+        onkeydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); typeRoutes(this); } } });
+      root.appendChild(h('div', { 'class': 'row', style: { display: 'flex', gap: '6px' } }, box,
+        h('button', { 'class': 'btn primary', onclick: function () { typeRoutes(box); } }, 'Draw')));
+      var names = SB.settings.routeNames || {};
+      root.appendChild(h('div', { 'class': 'small muted route-key' },
+        SB.ROUTES.map(function (r) { return h('span', {}, h('b', {}, r.n), ' ' + (names[r.n] || r.name)); }),
+        h('div', {}, 'Names work too: Z go, Y stick, H drag, R swing. Or click a receiver and press 0-9.')));
+      function typeRoutes(inp) {
+        var t = inp.value, res = null;
+        if (!t.trim()) return;
+        change(function () { res = SB.applyRouteText(P, t); });
+        ed.select(null);
+        if (res.bad.length) SB.toast('Could not read: ' + res.bad.join(', ') + (res.done.length ? ' (drew ' + res.done.length + ')' : '') + '. Use a player letter (' +
+          P.players.filter(function (p) { return p.type !== 'OL' && p.type !== 'QB' && p.label; }).map(function (p) { return p.label; }).join(' ') + ') and a route.', 6000);
+        else SB.toast('Drew ' + res.done.join(', '));
+        app.routeLeft = res.bad.length ? res.bad.join(' ') : '';
+        var nb = SB.$('[data-k="routes"]'); if (nb) nb.value = app.routeLeft;
+      }
+
+      var pc = SB.passConceptById(app.passId) || SB.PASS_CONCEPTS[0];
+      root.appendChild(h('div', { 'class': 'row', style: { marginTop: '8px' } }, h('select', { 'data-k': 'pass', onchange: function () { app.passId = this.value; renderSide(); } },
+        SB.PASS_CONCEPTS.map(function (c) { return h('option', { value: c.id, selected: c.id === pc.id }, c.name + ' - ' + c.note); }))));
+      var sr = ed.screenRight();
+      function go(sx) {
+        return function () {
+          var n = 0;
+          change(function () { n = SB.applyPassConcept(P, pc.id, sx); });
+          ed.select(null);
+          SB.toast(n ? pc.name + ': drew ' + n + ' route' + (n === 1 ? '' : 's') : 'No receivers on that side');
+        };
+      }
+      root.appendChild(h('div', { 'class': 'row', style: { display: 'flex', gap: '6px' } },
+        pc.both ? h('button', { 'class': 'btn', style: { flex: 1 }, onclick: go(0) }, pc.name + ' - both sides') : [
+          h('button', { 'class': 'btn', style: { flex: 1 }, title: pc.name + ' to the receivers on the left of the screen', onclick: go(-sr) }, '◀ Left side'),
+          h('button', { 'class': 'btn', style: { flex: 1 }, title: pc.name + ' to the receivers on the right of the screen', onclick: go(sr) }, 'Right side ▶')]));
+      root.appendChild(h('div', { 'class': 'small muted' }, 'Receivers are counted from the outside: #1 is the widest. Change any route by clicking the player.'));
     }
 
     // ---- scouting numbers (from the Hudl import)

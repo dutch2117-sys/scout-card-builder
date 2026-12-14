@@ -27,6 +27,7 @@
       plays: [],            // play objects (see CLAUDE.md)
       scripts: [],          // practice scripts
       formations: [],       // the coach's own formations (formbuilder.js), added to every formation menu
+      week: { opp: '' },    // this week's opponent, shared with the staff ('' = none, just building the library)
       marks: [],            // a coach's call on one of their plays: {id, opp, key:'type|play|form', v:'want'|'skip', by, at} (Library)
       runbook: [],          // Run Book: the coach's drawing of each run per formation (runbook.js)
       aliases: { formation: {}, play: {} }, // Hudl name -> {f: formation id, bf: backfield id} / run concept id ('' = no card)

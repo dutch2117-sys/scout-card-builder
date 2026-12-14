@@ -84,17 +84,17 @@
     out.forms = SB.formationsToDraw ? SB.formationsToDraw(snaps).length : 0;
     return out;
   }
-  function thisWeek() {
-    var opps = SB.store.opponents();
-    if (SB.settings.thisWeek && opps.some(function (o) { return o.id === SB.settings.thisWeek; })) return SB.settings.thisWeek;
-    // otherwise the opponent with the newest activity (cards or scout import)
-    var best = '', bt = 0;
-    opps.forEach(function (o) {
-      var t = lastActivity(o.id);
-      if (t > bt) { bt = t; best = o.id; }
-    });
-    return best;
-  }
+  /* this week's opponent: picked by a coach (top bar / Library), shared with the staff; '' = none */
+  function thisWeek() { return SB.thisWeek(); }
+  SB.thisWeek = function () {
+    var w = (SB.store.data.week || {}).opp || '';
+    return w && SB.store.opponents().some(function (o) { return o.id === w; }) ? w : '';
+  };
+  SB.setThisWeek = function (opp) {
+    SB.store.data.week = { opp: opp || '', by: SB.cloud && SB.cloud.user ? (SB.cloud.user.name || SB.cloud.user.email) : '', at: Date.now() };
+    SB.store.save();
+    if (SB.app && SB.app.weekPicker) SB.app.weekPicker();
+  };
   function lastActivity(oid) {
     var t = 0, sc = (SB.store.data.scout || {})[oid];
     if (sc && sc.imported) t = sc.imported;
@@ -122,7 +122,7 @@
     if (!cov) steps.push(h('button', { 'class': 'btn small', onclick: function () { SB.app.showTab('import'); } }, 'Load their Hudl export'));
     return h('div', { 'class': 'week-banner' + (big ? ' big' : '') },
       h('div', { 'class': 'wb-head' },
-        h('span', { 'class': 'badge-week' }, oid === thisWeek() ? 'This week' : 'Opponent'),
+        oid === thisWeek() ? h('span', { 'class': 'badge-week' }, 'This week') : null,
         h('b', { 'class': 'wb-name' }, big ? opp.name : 'Where this opponent stands'),
         big ? h('button', { 'class': 'btn small primary', onclick: go(function () { FOLDER = oid; VIEW = 'cards'; }) }, 'Open their cards') : null),
       h('div', { 'class': 'wb-kpis' },
@@ -147,6 +147,11 @@
       } }),
       h('button', { 'class': 'btn primary', onclick: function () { SB.app.newPlay(); } }, '+ New card')));
     if (wk) root.appendChild(weekBanner(wk, root, true));
+    else root.appendChild(h('div', { 'class': 'week-banner' },
+      h('div', { 'class': 'wb-head' }, h('b', { 'class': 'wb-name' }, 'No opponent this week'),
+        opps.length ? h('label', { 'class': 'small' }, 'Pick one: ', h('select', { onchange: function () { SB.setThisWeek(this.value); SB.renderLibrary(root); } },
+          h('option', { value: '' }, '- none: building our library -'), opps.map(function (o) { return h('option', { value: o.id }, o.name); }))) : null),
+      h('div', { 'class': 'small muted', style: { marginTop: '4px' } }, 'When you have a game, pick the opponent here or in the top bar (This week). The whole staff sees the same pick.')));
     var tiles = h('div', { 'class': 'folders' });
     var order = opps.slice().sort(function (a, b) { return (b.id === wk) - (a.id === wk) || lastActivity(b.id) - lastActivity(a.id); });
     order.forEach(function (o) {
@@ -158,7 +163,7 @@
         cov ? SB.pct(cov.covered, cov.total) + '% of their plays covered' : 'no scout data',
         lastActivity(o.id) ? 'updated ' + ago(lastActivity(o.id)) : ''
       ], o.id === wk, function () { FOLDER = o.id; VIEW = 'cards'; SB.renderLibrary(root); window.scrollTo(0, 0); },
-      o.id === wk ? null : function () { SB.settings.thisWeek = o.id; SB.store.save(); SB.renderLibrary(root); }));
+      o.id === wk ? function () { SB.setThisWeek(''); SB.renderLibrary(root); } : function () { SB.setThisWeek(o.id); SB.renderLibrary(root); }, o.id === wk));
     });
     var mine = plays.filter(function (p) { return !p.opponentId; });
     if (mine.length) tiles.appendChild(folderTile('Our cards (no opponent)', mine, [mine.length + ' card' + (mine.length === 1 ? '' : 's')], false,
@@ -169,7 +174,7 @@
     if (!plays.length && !opps.length) root.appendChild(h('p', { 'class': 'muted' }, 'No cards yet. Load an opponent\'s Hudl export on the Import tab, or build a card on the Builder tab.'));
     root.appendChild(tiles);
   }
-  function folderTile(name, cards, lines, isWeek, open, makeWeek) {
+  function folderTile(name, cards, lines, isWeek, open, makeWeek, clearWeek) {
     var top = cards.slice().sort(function (a, b) { return ((b.stats && b.stats.playSnaps) || 0) - ((a.stats && a.stats.playSnaps) || 0) || (b.updated || 0) - (a.updated || 0); }).slice(0, 3);
     return h('div', { 'class': 'folder' + (isWeek ? ' week' : '') },
       h('div', { 'class': 'f-thumbs', onclick: open, title: 'Open' }, top.length ? top.map(function (p) {
@@ -180,7 +185,7 @@
         lines.filter(Boolean).map(function (l) { return h('div', { 'class': 'sub' }, l); })),
       h('div', { 'class': 'acts' },
         h('button', { 'class': 'btn small primary', onclick: open }, 'Open'),
-        makeWeek ? h('button', { 'class': 'btn small', title: 'Pin this opponent at the top of the Library', onclick: makeWeek }, 'Make this week') : null));
+        makeWeek ? h('button', { 'class': 'btn small', title: clearWeek ? 'No opponent this week' : 'Pin this opponent at the top of the Library (the whole staff sees it)', onclick: makeWeek }, clearWeek ? 'Not this week' : 'Make this week') : null));
   }
 
   var VIEW = 'cards';            // 'cards' | 'check' (their plays vs. our cards)

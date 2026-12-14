@@ -281,6 +281,11 @@
     else if (k === 't' || k === 'T') this.setTool(this.tool === 'text' ? 'select' : 'text');
     else if (k === 'd' || k === 'D') this.setTool(this.tool === 'draw' ? 'select' : 'draw');
     else if (k === 'v' || k === 'V') this.setTool('select');
+    else if (/^[0-9]$/.test(k)) {
+      // a receiver / back is selected: 0-9 gives him that route from the tree
+      var p = this.sel.pid && this.player(this.sel.pid);
+      if (p && p.type !== 'OL' && p.type !== 'QB') { e.preventDefault(); this.applyRoute(p, SB.ROUTES[+k]); this.renderTray(); }
+    }
   };
   Editor.prototype.isActive = function () { return this.wrap.offsetParent !== null; };
 
