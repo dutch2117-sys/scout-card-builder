@@ -204,6 +204,17 @@
     var keep = document.activeElement && root.contains(document.activeElement) ? document.activeElement.getAttribute('data-k') : null;
     root.innerHTML = '';
     function change(fn) { ed.change(fn, true); }
+    /* collapsible steps; what a coach opens / closes is remembered while the site is open */
+    var base = root;
+    app.secOpen = app.secOpen || {};
+    function sec(key, title, hint, open) {
+      if (key in app.secOpen) open = app.secOpen[key];
+      var d = h('details', { 'class': 'sec', open: open ? true : null }, h('summary', {}, h('span', { 'class': 'sec-t' }, title), hint ? h('span', { 'class': 'sec-h' }, hint) : null));
+      d.addEventListener('toggle', function () { app.secOpen[key] = d.open; });
+      base.appendChild(d);
+      root = d;
+    }
+    function endSec() { root = base; }
 
     // ---- another coach has this card open
     var others = SB.cloud && SB.cloud.editors ? SB.cloud.editors({ play: P.id }) : [];
@@ -215,25 +226,8 @@
         if (c) { app.openPlay(c.id, true); SB.toast('Opened your own copy'); }
       } }, 'Make my own copy')));
 
-    // ---- card
-    root.appendChild(h('h3', {}, 'Card'));
-    root.appendChild(h('div', { 'class': 'row' }, h('input', { type: 'text', 'data-k': 'name', placeholder: SB.autoName(P), value: P.name || '', title: 'Card name (leave blank to name it automatically)',
-      onchange: function () { var v = this.value.trim(); change(function () { P.name = v; }); } })));
-    var opps = SB.store.opponents();
-    root.appendChild(h('div', { 'class': 'row' }, h('select', { 'data-k': 'opp', onchange: function () {
-      var v = this.value;
-      if (v === '__new') {
-        var n = prompt('Opponent name');
-        v = n ? SB.store.addOpponent(n) : P.opponentId;
-      }
-      change(function () { P.opponentId = v; });
-    } },
-      h('option', { value: '' }, '- Opponent -'),
-      opps.map(function (o) { return h('option', { value: o.id, selected: o.id === P.opponentId }, o.name); }),
-      h('option', { value: '__new' }, '+ New opponent...'))));
-
     // ---- formation
-    root.appendChild(h('h3', {}, 'Formation'));
+    sec('form', '1. Formation', P.formation ? SB.formationName(SB.formationById(P.formation)) : 'start here', true);
     root.appendChild(h('div', { 'class': 'row' }, h('select', { 'data-k': 'form', title: 'Formation (from your formation sheet)', onchange: function () {
       var v = this.value; rebuild(function () {
         P.formation = v;
@@ -257,7 +251,7 @@
 
     // ---- defense (defense.js)
     if (P.formation) {
-      root.appendChild(h('h3', {}, 'Defense'));
+      root.appendChild(h('h4', {}, 'Defense'));
       var cur = P.defense && P.defense.front || '';
       root.appendChild(h('div', { 'class': 'row seg def-seg' }, [['', 'None'], ['base', 'Base'], ['tiger', 'Tiger']].map(function (o) {
         return h('button', { 'class': 'btn small' + (cur === o[0] ? ' on' : ''), title: o[0] ? 'Line up our ' + o[1] + ' front against this formation' : 'No defense on this card',
@@ -269,7 +263,8 @@
     }
 
     // ---- run concept
-    root.appendChild(h('h3', {}, 'Run concept'));
+    var isPass = P.depth === 'pass' || (P.stats && P.stats.type === 'pass') || !!P.pass;
+    sec('run', '2. Run', P.concept ? SB.conceptLabel(P) : 'blocking + ball carrier', !!P.formation && !isPass);
     if (!P.formation) root.appendChild(h('div', { 'class': 'small muted' }, 'Pick a formation first, then a run concept draws the blocking and the run for you.'));
     else runConcept();
     function runConcept() {
@@ -305,7 +300,7 @@
     }
 
     // ---- pass: type routes + pass concepts
-    root.appendChild(h('h3', {}, 'Pass'));
+    sec('pass', '2. Pass', P.pass ? P.pass.name : 'type routes or a concept', !!P.formation && isPass);
     if (!P.formation) root.appendChild(h('div', { 'class': 'small muted' }, 'Pick a formation first.'));
     else passSection();
     function passSection() {
@@ -349,32 +344,60 @@
       root.appendChild(h('div', { 'class': 'small muted' }, 'Receivers are counted from the outside: #1 is the widest. Change any route by clicking the player.'));
     }
 
+    // ---- 3. details: name, opponent, scouting numbers, notes
+    sec('details', '3. Details', (P.opponentId ? SB.store.opponentName(P.opponentId) : 'name, opponent') + ' · notes', false);
+    // ---- card
+    root.appendChild(h('div', { 'class': 'row' }, h('input', { type: 'text', 'data-k': 'name', placeholder: SB.autoName(P), value: P.name || '', title: 'Card name (leave blank to name it automatically)',
+      onchange: function () { var v = this.value.trim(); change(function () { P.name = v; }); } })));
+    var opps = SB.store.opponents();
+    root.appendChild(h('div', { 'class': 'row' }, h('select', { 'data-k': 'opp', onchange: function () {
+      var v = this.value;
+      if (v === '__new') {
+        var n = prompt('Opponent name');
+        v = n ? SB.store.addOpponent(n) : P.opponentId;
+      }
+      change(function () { P.opponentId = v; });
+    } },
+      h('option', { value: '' }, '- Opponent -'),
+      opps.map(function (o) { return h('option', { value: o.id, selected: o.id === P.opponentId }, o.name); }),
+      h('option', { value: '__new' }, '+ New opponent...'))));
+
     // ---- scouting numbers (from the Hudl import)
     if (P.stats && P.stats.line) {
-      root.appendChild(h('h3', {}, 'Scouting'));
+      root.appendChild(h('h4', {}, 'Scouting'));
       root.appendChild(h('div', { 'class': 'info small' }, h('b', {}, P.stats.hudlPlay + ' from ' + P.stats.hudlForm), h('br'), P.stats.line));
     }
 
     // ---- notes
-    root.appendChild(h('h3', {}, 'Notes for the card'));
+    root.appendChild(h('h4', {}, 'Notes for the card'));
     root.appendChild(h('div', { 'class': 'row' }, h('input', { type: 'text', 'data-k': 'tags', placeholder: 'Tags, e.g. short yardage, red zone', value: (P.tags || []).join(', '),
       onchange: function () { var v = this.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean); change(function () { P.tags = v; }); } })));
     root.appendChild(h('textarea', { 'data-k': 'notes', placeholder: 'Coaching points for the scout team...', value: P.notes || '',
       onchange: function () { var v = this.value; change(function () { P.notes = v; }); } }));
 
     // ---- card actions
+    endSec();
     root.appendChild(h('h3', {}, 'This card'));
     root.appendChild(h('div', { 'class': 'row', style: { flexWrap: 'wrap' } },
       h('button', { 'class': 'btn primary', onclick: function () { app.newPlay(); } }, '+ New card'),
       h('button', { 'class': 'btn', onclick: function () {
         autosave(); var cpy = SB.store.duplicatePlay(P.id); app.openPlay(cpy.id); SB.toast('Copied - you are now editing the copy');
       } }, 'Duplicate'),
+      h('button', { 'class': 'btn', title: 'Copy this card\'s routes and motions (by player letter) to put on other cards', onclick: function () {
+        var c = SB.copyRoutes(P);
+        SB.toast(c.items.length ? 'Copied ' + c.items.length + ' route' + (c.items.length === 1 ? '' : 's') + ' - open another card and click Paste routes, or paste on many cards from the Library' : 'No routes on this card to copy');
+        renderSide();
+      } }, 'Copy routes'),
+      SB.routeClip() && SB.routeClip().items.length ? h('button', { 'class': 'btn', title: 'Routes copied from ' + SB.routeClip().from, onclick: function () {
+        var r = null; change(function () { r = SB.pasteRoutes(P, SB.routeClip()); });
+        SB.toast('Pasted ' + r.n + ' route' + (r.n === 1 ? '' : 's') + (r.missing.length ? ' - no ' + r.missing.join(', ') + ' on this card' : ''), 5000);
+      } }, 'Paste routes') : null,
       h('button', { 'class': 'btn', onclick: function () { SB.exportPng(P); } }, 'Save picture'),
       h('button', { 'class': 'btn', title: 'Print this card (one page)', onclick: function () { SB.printCards([P]); } }, 'Print'),
       h('button', { 'class': 'btn', title: 'Show full screen for the iPad / projector', onclick: function () { SB.present([P]); } }, 'Present')));
     root.appendChild(h('div', { 'class': 'savestate' + (isSaved() ? ' ok' : '') }, isSaved() ? '✓ Saved in this browser' : 'Saves automatically when you change something'));
 
-    if (keep) { var k = root.querySelector('[data-k="' + keep + '"]'); if (k) k.focus(); }
+    if (keep) { var k = base.querySelector('[data-k="' + keep + '"]'); if (k) k.focus(); }
   }
 
   /* formation / backfield change: rebuild players, redraw the concept if there was one */
@@ -553,6 +576,19 @@
       };
       r.readAsText(f);
     } });
+    var curS = SB.currentSeason();
+    root.appendChild(h('div', { 'class': 'form' },
+      h('h2', {}, 'Season'),
+      h('p', { 'class': 'small muted', style: { marginTop: 0 } }, 'Opponents are filed by season in the Library. New opponents go into the current season. When the season is over, start the next one: this season\'s opponents move to Past seasons (nothing is deleted).' + (team ? ' The whole staff shares this.' : '')),
+      h('div', { 'class': 'row', style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
+        h('span', {}, 'Current season: ', h('b', {}, curS)),
+        h('button', { 'class': 'btn', onclick: function () {
+          var nx = String(+curS + 1);
+          if (!confirm('Start the ' + nx + ' season? The ' + curS + ' opponents move to Past seasons in the Library. Their cards stay, and you can move any opponent back.')) return;
+          SB.startSeason(nx); SB.toast('Now in the ' + nx + ' season'); renderSettings(root);
+        } }, 'Start the ' + (+curS + 1) + ' season'),
+        h('label', { 'class': 'small muted' }, 'or set it: ', h('input', { type: 'number', min: 2000, max: 2100, value: curS, style: { width: '90px' },
+          onchange: function () { var v = String(+this.value || curS); SB.store.data.season = { cur: v, at: Date.now() }; SB.store.save(); SB.toast('Current season: ' + v); renderSettings(root); } })))));
     root.appendChild(h('div', { 'class': 'form' },
       h('h2', {}, 'Your data'),
       h('p', { 'class': 'small muted', style: { marginTop: 0 } }, (team

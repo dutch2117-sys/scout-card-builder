@@ -3,6 +3,7 @@
   'use strict';
   var h = SB.h;
   var F = { opp: '', concept: '', formation: '', q: '', need: '' };
+  var SEASON = null;   // Library home shows this season (null = current)
   var FOLDER = null;   // null = Library home, an opponent id, '_none' (cards with no opponent), '_all'
   var G = { group: 'type', sort: 'most' };
   var SEL = {};   // selected card ids
@@ -153,6 +154,8 @@
           h('option', { value: '' }, '- none: building our library -'), opps.map(function (o) { return h('option', { value: o.id }, o.name); }))) : null),
       h('div', { 'class': 'small muted', style: { marginTop: '4px' } }, 'When you have a game, pick the opponent here or in the top bar (This week). The whole staff sees the same pick.')));
     var tiles = h('div', { 'class': 'folders' });
+    var cur = SB.currentSeason(), show = SEASON || cur, allOpps = opps;
+    opps = opps.filter(function (o) { return SB.seasonOf(o) === show; });
     var order = opps.slice().sort(function (a, b) { return (b.id === wk) - (a.id === wk) || lastActivity(b.id) - lastActivity(a.id); });
     order.forEach(function (o) {
       var cards = plays.filter(function (p) { return p.opponentId === o.id; });
@@ -164,15 +167,35 @@
         lastActivity(o.id) ? 'updated ' + ago(lastActivity(o.id)) : ''
       ], o.id === wk, function () { FOLDER = o.id; VIEW = 'cards'; SB.renderLibrary(root); window.scrollTo(0, 0); },
       o.id === wk ? function () { SB.setThisWeek(''); SB.renderLibrary(root); } : function () { SB.setThisWeek(o.id); SB.renderLibrary(root); }, o.id === wk));
+      // move an opponent to another season
+      var seasons = SB.seasons(); if (seasons.indexOf(String(+cur - 1)) < 0) seasons.push(String(+cur - 1));
+      tiles.lastChild.querySelector('.f-meta').appendChild(h('label', { 'class': 'small muted f-season' }, 'Season ',
+        h('select', { onchange: function () { SB.store.setOpponentSeason(o.id, this.value); SB.toast(o.name + ' moved to the ' + this.value + ' season'); SB.renderLibrary(root); } },
+          seasons.map(function (y) { return h('option', { value: y, selected: y === SB.seasonOf(o) }, y); }))));
     });
     var mine = plays.filter(function (p) { return !p.opponentId; });
-    if (mine.length) tiles.appendChild(folderTile('Our cards (no opponent)', mine, [mine.length + ' card' + (mine.length === 1 ? '' : 's')], false,
+    if (show === cur && mine.length) tiles.appendChild(folderTile('Our cards (no opponent)', mine, [mine.length + ' card' + (mine.length === 1 ? '' : 's')], false,
       function () { FOLDER = '_none'; VIEW = 'cards'; SB.renderLibrary(root); }));
-    tiles.appendChild(folderTile('All cards', plays, [plays.length + ' card' + (plays.length === 1 ? '' : 's') + ' · every opponent'], false,
+    if (show === cur) tiles.appendChild(folderTile('All cards', plays, [plays.length + ' card' + (plays.length === 1 ? '' : 's') + ' · every opponent'], false,
       function () { FOLDER = '_all'; VIEW = 'cards'; SB.renderLibrary(root); }));
-    root.appendChild(h('h3', {}, 'Opponents'));
-    if (!plays.length && !opps.length) root.appendChild(h('p', { 'class': 'muted' }, 'No cards yet. Load an opponent\'s Hudl export on the Import tab, or build a card on the Builder tab.'));
+    root.appendChild(h('h3', {}, 'Opponents · ' + show + ' season' + (show === cur ? '' : ' (past)'),
+      show !== cur ? h('button', { 'class': 'btn small', style: { marginLeft: '10px' }, onclick: function () { SEASON = null; SB.renderLibrary(root); } }, '◀ Back to ' + cur) : null));
+    if (!plays.length && !allOpps.length) root.appendChild(h('p', { 'class': 'muted' }, 'No cards yet. Load an opponent\'s Hudl export on the Import tab, or build a card on the Builder tab.'));
+    else if (!opps.length) root.appendChild(h('p', { 'class': 'muted' }, 'No opponents in the ' + show + ' season yet.'));
     root.appendChild(tiles);
+    // other seasons
+    var others = SB.seasons().filter(function (y) { return y !== show && allOpps.some(function (o) { return SB.seasonOf(o) === y; }); });
+    if (others.length) {
+      root.appendChild(h('h3', {}, show === cur ? 'Past seasons' : 'Other seasons'));
+      root.appendChild(h('div', { 'class': 'folders seasons' }, others.map(function (y) {
+        var os = allOpps.filter(function (o) { return SB.seasonOf(o) === y; });
+        var cs = plays.filter(function (p) { return os.some(function (o) { return o.id === p.opponentId; }); });
+        return h('div', { 'class': 'folder season-tile', onclick: function () { SEASON = y === cur ? null : y; SB.renderLibrary(root); window.scrollTo(0, 0); } },
+          h('div', { 'class': 'nm' }, '📁 ' + y + ' season' + (y === cur ? ' (current)' : '')),
+          h('div', { 'class': 'small muted' }, os.length + ' opponent' + (os.length === 1 ? '' : 's') + ' · ' + cs.length + ' card' + (cs.length === 1 ? '' : 's')),
+          h('div', { 'class': 'small muted' }, os.slice(0, 4).map(function (o) { return o.name; }).join(', ') + (os.length > 4 ? '...' : '')));
+      })));
+    }
   }
   function folderTile(name, cards, lines, isWeek, open, makeWeek, clearWeek) {
     var top = cards.slice().sort(function (a, b) { return ((b.stats && b.stats.playSnaps) || 0) - ((a.stats && a.stats.playSnaps) || 0) || (b.updated || 0) - (a.updated || 0); }).slice(0, 3);
@@ -257,6 +280,38 @@
       acts.appendChild(h('button', { 'class': 'btn small', disabled: !shown.length, onclick: function () { shown.forEach(function (p) { SEL[p.id] = 1; }); draw(); } }, 'Select all'));
       if (n) acts.appendChild(h('button', { 'class': 'btn small', onclick: function () { SEL = {}; draw(); } }, 'Clear selection'));
       acts.appendChild(h('span', { 'class': 'small muted' }, 'Tick the box on a card to pick it. Print uses ' + (SB.settings.printColor === 'color' ? 'color' : 'black & white') + ' (change in Settings).'));
+      if (n) acts.appendChild(batchBox(shown.filter(function (p) { return SEL[p.id]; })));
+    }
+    /* change several cards at once */
+    function batchBox(list) {
+      var sr = SB.settings.view === 'offense' ? -1 : 1, hl = sr > 0 ? 'L' : 'R', hr = sr > 0 ? 'R' : 'L';
+      var def = h('select', {}, h('option', { value: '-' }, 'Defense: keep'), h('option', { value: '' }, 'Defense: none'), h('option', { value: 'base' }, 'Defense: Base'), h('option', { value: 'tiger' }, 'Defense: Tiger'));
+      var hs = h('select', {}, h('option', { value: '-' }, 'Ball: keep'), h('option', { value: hl }, 'Ball: left hash'), h('option', { value: 'M' }, 'Ball: middle'), h('option', { value: hr }, 'Ball: right hash'));
+      var op = h('select', {}, h('option', { value: '-' }, 'Opponent: keep'), h('option', { value: '' }, 'Opponent: none (our cards)'),
+        SB.store.opponents().map(function (o) { return h('option', { value: o.id }, 'Opponent: ' + o.name); }));
+      var tg = h('input', { type: 'text', placeholder: 'Add a tag, e.g. red zone', style: { width: '160px' } });
+      var clip = SB.routeClip();
+      var pr = clip && clip.items.length ? h('label', { 'class': 'chk small', title: 'Routes copied from ' + clip.from },
+        h('input', { type: 'checkbox' }), 'Paste routes (' + clip.items.length + ' from ' + clip.from + ')') : null;
+      return h('div', { 'class': 'batch' },
+        h('b', {}, 'Change the ' + list.length + ' selected:'), def, hs, op, tg, pr,
+        h('button', { 'class': 'btn primary small', onclick: function () {
+          var paste = pr && pr.querySelector('input').checked, tag = tg.value.trim(), n = 0, now = Date.now();
+          if (def.value === '-' && hs.value === '-' && op.value === '-' && !tag && !paste) return SB.toast('Pick something to change first');
+          list.forEach(function (lp) {
+            var p = SB.store.data.plays.filter(function (x) { return x.id === lp.id; })[0];
+            if (!p) return;
+            if (hs.value !== '-') p.hash = hs.value;
+            if (def.value !== '-') SB.placeDefense(p, def.value);
+            if (op.value !== '-') p.opponentId = op.value;
+            if (tag) { p.tags = p.tags || []; if (p.tags.indexOf(tag) < 0) p.tags.push(tag); }
+            if (paste) SB.pasteRoutes(p, clip);
+            p.updated = now; n++;
+          });
+          SB.store.save();
+          SB.toast('Changed ' + n + ' card' + (n === 1 ? '' : 's'));
+          draw();
+        } }, 'Apply'));
     }
 
     function draw() {
@@ -435,13 +490,15 @@
         return h('span', {}, h('span', { 'class': 'okmark' }, '✓ Card built '), p ? h('button', { 'class': 'btn small', onclick: function () { SB.app.openPlay(p.id); } }, 'Open') : null);
       }
       if (r.st === 'build' || r.st === 'buildpass') {
-        return h('button', { 'class': 'btn small ' + (r.st === 'build' ? 'primary' : ''), title: r.st === 'buildpass' ? 'Makes a card in their formation with their numbers - you draw the routes' : 'Draws the run in their formation, strength and hash',
+        var pv = r.st === 'buildpass' ? SB.passAlias(r.pn).v : '';
+        return h('button', { 'class': 'btn small ' + (r.st === 'build' || pv ? 'primary' : ''), title: r.st === 'buildpass' ? (pv ? 'Makes a card in their formation with ' + SB.passAliasLabel(pv) + ' drawn' : 'Makes a card in their formation with their numbers - you draw the routes (or match the play to routes on the Import page)') : 'Draws the run in their formation, strength and hash',
           onclick: function () {
             var p = SB.cardFor(C.opp, r.pn, r.fn, r.type);
             if (!p) return SB.toast('Could not build that card');
-            if (r.type === 'pass') { SB.app.openPlay(p.id); SB.toast('Card made in their formation - draw the routes', 4000); }
+            if (r.type === 'pass' && !pv) { SB.app.openPlay(p.id); SB.toast('Card made in their formation - draw the routes', 4000); }
+            else if (r.type === 'pass') { SB.toast('Built ' + (p.name || SB.autoName(p)) + ' with ' + SB.passAliasLabel(pv)); redraw(); }
             else { SB.toast('Built ' + (p.name || SB.autoName(p))); redraw(); }
-          } }, r.st === 'build' ? 'Build card' : 'Make card + draw routes');
+          } }, r.st === 'build' || pv ? 'Build card' : 'Make card + draw routes');
       }
       if (r.st === 'nomatchform') return h('span', {}, h('span', { 'class': 'small warn-text' }, 'No formation yet '),
         h('button', { 'class': 'btn small', title: 'Draw their ' + r.fn + ' on the Formations tab', onclick: function () { SB.drawFormationFor(r.fn, '', 'library'); } }, 'Draw formation'));

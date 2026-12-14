@@ -118,7 +118,7 @@
     if (!this.play) return;
     this.field.draw(this.play, {
       theme: 'field', view: SB.settings.view, selPlayer: this.sel.pid, selAssign: this.sel.aid, selText: this.sel.tid, selDef: this.sel.did,
-      handles: this.tool === 'select', preview: this.preview, box: this.lockBox
+      handles: this.tool === 'select', preview: this.preview, box: this.lockBox, grid: !!SB.settings.grid
     });
   };
 
@@ -351,6 +351,7 @@
       b('Run view', 'Short field window (good for runs)', function () { self.change(function () { P.depth = 'run'; }, true); }, P.depth !== 'pass'),
       b('Pass view', 'Tall field window (room for deep routes)', function () { self.change(function () { P.depth = 'pass'; }, true); }, P.depth === 'pass')));
     tb.appendChild(h('span', { 'class': 'sep' }));
+    tb.appendChild(b('Grid', 'Faint 1-yard grid to line players up (not printed)', function () { SB.settings.grid = !SB.settings.grid; SB.store.save(); self.renderAll(); }, !!SB.settings.grid));
     tb.appendChild(b('Clear lines', 'Erase every line on this card (players stay)', function () {
       if (!P.assignments.length) return;
       self.change(function () { P.assignments = []; P.concept = null; });
@@ -360,9 +361,12 @@
 
   /* ---------------- tray ---------------- */
   Editor.prototype.renderTray = function () {
-    var T = this.trayEl;
+    var T = this.trayEl, self = this;
     if (!T || !this.play) return;
     T.innerHTML = '';
+    T.classList.toggle('tall', !!this.trayTall);
+    T.appendChild(h('button', { 'class': 'tray-grip', title: this.trayTall ? 'Make the tray smaller' : 'Pull the tray up (more room for routes and options)',
+      onclick: function () { self.trayTall = !self.trayTall; self.renderTray(); } }, this.trayTall ? '▼ Smaller' : '▲ Bigger'));
     var a = this.sel.aid && this.assign(this.sel.aid);
     var p = this.sel.pid && this.player(this.sel.pid);
     var tx = this.sel.tid && this.text(this.sel.tid);
@@ -634,10 +638,62 @@
         items.push({ name: 'Reach', dir: 1, fn: function (D) { blk([pt(p.x + 1.6 * D, p.y + 0.6)]); } });
       }
     }
-    items.push({ name: 'Jet motion', dir: 1, title: 'Motion across the formation', fn: function (D) {
-      self.addLine(p, 'motion', [pt(p.x + D * Math.max(4, Math.abs(p.x) * 1.4), Math.min(p.y, -1.3) - 0.6)], { smooth: false }, ['motion']);
-    } });
-    return this.optRow(back ? 'Runs / blocks' : 'Blocks / motion', items);
+    var wrap = h('div', {}, this.optRow(back ? 'Runs / blocks' : 'Blocks', items));
+    wrap.appendChild(this.optRow('Motion', this.motionItems(p)));
+    if (!back) wrap.appendChild(this.optRow('Split', this.splitItems(p)));
+    return wrap;
+  };
+
+  /* motion presets: D = world direction the motion goes */
+  Editor.prototype.motionItems = function (p) {
+    var self = this;
+    function mo(pts, smooth) { self.addLine(p, 'motion', pts, { smooth: !!smooth }, ['motion']); }
+    var y0 = Math.min(p.y, -1.3) - 0.6;
+    return [
+      { name: 'Jet', dir: 1, title: 'Full speed across the formation at the snap', fn: function (D) { mo([pt(p.x + D * Math.max(4, Math.abs(p.x) * 1.4), y0)]); } },
+      { name: 'Orbit', dir: 1, title: 'Loops behind the backfield to the other side', fn: function (D) {
+        var dx = Math.sign(-p.x) === D ? Math.max(5, Math.abs(p.x) * 1.2) : 5;   // across the formation, or a short loop outside
+        mo([pt(p.x + D * 1.2, -2.8), pt(p.x + D * dx * 0.5, -5.6), pt(p.x + D * dx, -3.4)], true);
+      } },
+      { name: 'Short', dir: 1, title: 'Short motion (3 yards) - in to a tighter split or out', fn: function (D) { mo([pt(p.x + D * 3, Math.min(p.y, -0.6) - 0.4)]); } },
+      { name: 'Return', dir: 1, title: 'Starts in motion, then comes back', fn: function (D) {
+        mo([pt(p.x + D * 4, y0), pt(p.x + D * 1, y0 - 0.5)], true);
+      } },
+      { name: 'Across', dir: 1, title: 'Motion all the way across to the same split on the other side', fn: function (D) {
+        var tx = -p.x; if (Math.abs(tx - p.x) < 2) tx = p.x + D * 8;
+        if (Math.sign(tx - p.x) !== D) return SB.toast('He is already on that side - use the other arrow');
+        mo([pt(tx, y0)]);
+      } }
+    ];
+  };
+
+  /* receiver splits, measured on this card's field (hash matters for "numbers") */
+  Editor.prototype.splitItems = function (p) {
+    var self = this, P = this.play;
+    var hashX = SB.FIELD.hashes[(SB.settings && SB.settings.hashStd) || 'HS'] || 8.9;
+    var bx = P.hash === 'L' ? -hashX : P.hash === 'R' ? hashX : 0;
+    var side = Math.abs(p.x) > 0.5 ? Math.sign(p.x) : 1;
+    var line = P.players.filter(function (q) { return q.id !== p.id && (q.type === 'OL' || (q.type === 'TE' && q.y > -0.3)) && Math.sign(q.x) === side; });
+    var edge = line.reduce(function (m, q) { return Math.max(m, Math.abs(q.x)); }, 3);
+    function to(fieldOrBall, v) {
+      return function () {
+        var nx = fieldOrBall === 'field' ? v * side - bx : v * side;
+        if (Math.abs(nx) < edge + 1.2) nx = (edge + 1.2) * side;
+        var dx = SB.round(nx - p.x, 2);
+        self.change(function () {
+          p.x = SB.round(p.x + dx, 2);
+          SB.assignmentsFor(P, p.id).forEach(function (a) { a.pts = a.pts.map(function (q) { return { x: SB.round(q.x + dx, 2), y: q.y }; }); });
+        });
+      };
+    }
+    var num = SB.FIELD.halfWidth - 9;   // top of the numbers, 9 yd from the sideline
+    return [
+      { name: 'Tight', title: 'About 2 yards outside the end man on the line', fn: to('ball', edge + 2.2) },
+      { name: 'Slot', title: 'Halfway between the tackle and the numbers', fn: to('ball', edge + 5) },
+      { name: 'Wide', title: 'Just inside the numbers', fn: to('field', num - 3) },
+      { name: 'Numbers', title: 'On the numbers', fn: to('field', num) },
+      { name: 'Sideline', title: 'Max split - 4 yards from the sideline', fn: to('field', SB.FIELD.halfWidth - 4) }
+    ];
   };
 
   Editor.prototype.trayLine = function (T, a) {

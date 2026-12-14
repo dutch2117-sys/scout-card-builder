@@ -16,6 +16,10 @@
   };
 
   /* DOM builder: h('div', {class:'x', onclick:fn}, child, child...) */
+  /* touch screen (iPad): bigger targets */
+  SB.coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  if (SB.coarse) document.documentElement.classList.add('touch');
+
   SB.h = function (tag, attrs) {
     var el = document.createElement(tag);
     if (attrs) {

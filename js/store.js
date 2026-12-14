@@ -27,10 +27,11 @@
       plays: [],            // play objects (see CLAUDE.md)
       scripts: [],          // practice scripts
       formations: [],       // the coach's own formations (formbuilder.js), added to every formation menu
-      week: { opp: '' },    // this week's opponent, shared with the staff ('' = none, just building the library)
+      week: { opp: '' },
+      season: { cur: '' },  // current season ('' = automatic); opponents carry .season, missing = current    // this week's opponent, shared with the staff ('' = none, just building the library)
       marks: [],            // a coach's call on one of their plays: {id, opp, key:'type|play|form', v:'want'|'skip', by, at} (Library)
       runbook: [],          // Run Book: the coach's drawing of each run per formation (runbook.js)
-      aliases: { formation: {}, play: {} }, // Hudl name -> {f: formation id, bf: backfield id} / run concept id ('' = no card)
+      aliases: { formation: {}, play: {}, pass: {} }, // Hudl name -> {f: formation id, bf: backfield id} / run concept id ('' = no card)
       importMap: null,      // our field -> their column header (remembered)
       importDefaults: { backfield: 'gun1_l' },
       scout: {}             // opponentId -> {id, snaps:[...], files:[...], imported}
@@ -77,7 +78,7 @@
     d = d || {};
     Object.keys(b).forEach(function (k) { if (d[k] == null) d[k] = b[k]; });
     d.settings = Object.assign(SB.clone(SB.DEFAULT_SETTINGS), d.settings || {});
-    d.aliases = Object.assign({ formation: {}, play: {} }, d.aliases || {});
+    d.aliases = Object.assign({ formation: {}, play: {}, pass: {} }, d.aliases || {});
     d.importDefaults = Object.assign({ backfield: 'gun1_l' }, d.importDefaults || {});
     d.scout = d.scout || {};
     d.plays.forEach(function (p) { if (!p.depth) p.depth = 'run'; if (!p.tags) p.tags = []; });
@@ -149,12 +150,38 @@
     var o = store.data.opponents.filter(function (x) { return x.id === id; })[0];
     return o ? o.name : '';
   };
+  /* ---- seasons: the fall a card is for. December already counts as next year's season. */
+  SB.currentSeason = function () {
+    var c = (store.data.season || {}).cur;
+    if (c) return String(c);
+    var d = new Date();
+    return String(d.getMonth() >= 11 ? d.getFullYear() + 1 : d.getFullYear());
+  };
+  SB.seasonOf = function (o) { return (o && o.season) ? String(o.season) : SB.currentSeason(); };
+  SB.seasons = function () {
+    var m = {}; m[SB.currentSeason()] = 1;
+    store.data.opponents.forEach(function (o) { m[SB.seasonOf(o)] = 1; });
+    return Object.keys(m).sort().reverse();
+  };
+  /* start a new season: every opponent still in the current season stays in it (stamped), the next year becomes current */
+  SB.startSeason = function (next) {
+    var cur = SB.currentSeason();
+    store.data.opponents.forEach(function (o) { if (!o.season) o.season = cur; });
+    store.data.season = { cur: String(next || (+cur + 1)), at: Date.now() };
+    if (store.data.week && store.data.week.opp) store.data.week = { opp: '', at: Date.now() };
+    store.save();
+  };
+  store.setOpponentSeason = function (id, season) {
+    var o = store.data.opponents.filter(function (x) { return x.id === id; })[0];
+    if (o) { o.season = String(season); store.save(); }
+  };
+
   store.addOpponent = function (name) {
     name = String(name || '').trim();
     if (!name) return '';
     var ex = store.data.opponents.filter(function (x) { return x.name.toLowerCase() === name.toLowerCase(); })[0];
     if (ex) return ex.id;
-    var o = { id: SB.uid('opp'), name: name };
+    var o = { id: SB.uid('opp'), name: name, season: SB.currentSeason ? SB.currentSeason() : '' };
     store.data.opponents.push(o);
     store.data.opponents.sort(function (a, b) { return a.name.localeCompare(b.name); });
     store.save();
@@ -188,7 +215,7 @@
         if (p.opponentId) p.opponentId = oppMap[p.opponentId] || '';
         store.data.plays.push(p); added++;
       });
-      ['formation', 'play'].forEach(function (k) { Object.assign(store.data.aliases[k], d.aliases[k] || {}); });
+      ['formation', 'play', 'pass'].forEach(function (k) { Object.assign(store.data.aliases[k], d.aliases[k] || {}); });
       Object.keys(d.scout || {}).forEach(function (k) {
         var nid = oppMap[k];
         if (nid && !store.data.scout[nid]) { var r = d.scout[k]; r.id = nid; store.data.scout[nid] = r; }

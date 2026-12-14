@@ -272,7 +272,7 @@
     { id: 'seam',    name: 'Seam',        pts: [[-0.6, 18]] },
     { id: 'fade',    name: 'Fade',        pts: [[0.8, 3], [2.6, 16]], curve: true },
     { id: 'wheel',   name: 'Wheel',       pts: [[2.4, 0.6], [5.6, 4], [6.8, 14]], curve: true },
-    { id: 'swing',   name: 'Swing',       pts: [[3.2, -2.6], [6.4, 0.2]], curve: true },
+    { id: 'swing',   name: 'Swing',       pts: [[3.0, -1.2], [6.4, 0.4]], curve: true },
     { id: 'arrow',   name: 'Arrow',       pts: [[2.0, 0.3], [4.8, 1.2]] },
     { id: 'screen',  name: 'Screen',      pts: [[3.5, -1.4], [5.0, -0.2]], curve: true },
     { id: 'bubble',  name: 'Bubble',      pts: [[1.8, -0.9], [4.2, 0.1]], curve: true },

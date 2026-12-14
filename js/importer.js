@@ -327,8 +327,35 @@
     p.name = title(pn) + ' - ' + SB.formationName(SB.formationById(fa.f));
     p.stats = stats;
     p.tags = ['scout', 'pass'];
+    var n = SB.applyPassAlias ? SB.applyPassAlias(p, SB.passAlias(pn).v) : 0;
+    p.depth = 'pass';
     SB.store.savePlay(p);
-    return { id: p.id, name: p.name };
+    return { id: p.id, name: p.name, routes: n };
+  };
+
+  /* pass cards for their top N pass plays (up to K formations each); routes from the pass matches */
+  SB.buildScoutPassCards = function (oppId, nPlays, perPlay) {
+    var ps = valid(scout()[oppId].snaps).filter(function (s) { return s.type === 'pass'; }), out = [];
+    var pc = count(ps, function (s) { return s.play; });
+    top(pc).filter(Boolean).slice(0, nPlays).forEach(function (pn) {
+      var fc = count(ps.filter(function (s) { return s.play === pn; }), function (s) { return s.form; });
+      top(fc).filter(function (f) { return f && SB.formationAlias(f).f; }).slice(0, perPlay).forEach(function (fn) {
+        var r = SB.buildPassCard(oppId, pn, fn);
+        if (r) out.push(r);
+      });
+    });
+    return out;
+  };
+  /* pass cards already built that have no routes yet, and a match to draw them from */
+  SB.passCardsToFill = function (oppId) {
+    return SB.store.plays().filter(function (p) {
+      return p.stats && p.stats.type === 'pass' && (!oppId || p.opponentId === oppId) && !SB.hasRoutes(p) && SB.passAlias(p.stats.hudlPlay).v;
+    });
+  };
+  SB.fillPassCards = function (oppId) {
+    var list = SB.passCardsToFill(oppId), n = 0;
+    list.forEach(function (p) { if (SB.applyPassAlias(p, SB.passAlias(p.stats.hudlPlay).v)) { p.depth = 'pass'; SB.store.savePlay(p); n++; } });
+    return n;
   };
 
   /* a card in the formation, turned so its strength is where they lined up, concept drawn the way they ran it */
@@ -592,10 +619,27 @@
         h('td', {}, conceptSelect(a.c, function () { A[n] = this.value; SB.store.save(); draw(); }))));
     });
     w.appendChild(tbl);
+    // pass plays -> routes
+    var ps = valid().filter(function (s) { return s.type === 'pass'; }), qc = count(ps, function (s) { return s.play; });
+    var Q = SB.store.data.aliases.pass;
+    if (top(qc).length) {
+      w.appendChild(h('h2', { style: { marginTop: '18px' } }, 'Match their pass plays to routes'));
+      w.appendChild(h('p', { 'class': 'muted' }, 'Pass cards get these routes drawn for them. Pick a pass concept (to their strength or away), or type the routes like X8 Z2 Y0 H1. Remembered for next time.'));
+      var qt = h('table', { 'class': 'tbl' }, h('tr', {}, h('th', {}, 'Their play'), h('th', {}, 'Snaps'), h('th', {}, 'Avg'), h('th', {}, 'Routes')));
+      top(qc).filter(Boolean).forEach(function (n) {
+        var a = SB.passAlias(n);
+        qt.appendChild(h('tr', { 'class': a.v ? (a.guessed ? 'guess' : '') : '' },
+          h('td', {}, h('b', {}, n), a.guessed && a.v ? h('div', { 'class': 'small muted' }, 'best guess - check it') : null),
+          h('td', {}, qc[n]), h('td', {}, ydLabel(avg(ps.filter(function (s) { return s.play === n; })))),
+          h('td', {}, SB.passAliasSelect(a.v, function (v) { Q[n] = v; SB.store.save(); }))));
+      });
+      w.appendChild(qt);
+    }
     var noType = valid().filter(function (s) { return !s.type; }).length;
     if (noType) w.appendChild(h('p', { 'class': 'small muted' }, noType + ' snaps have no run/pass value and are left out of run stats.'));
     w.appendChild(nav('forms', function () {
       top(pc).forEach(function (n) { if (A[n] == null) A[n] = SB.playAlias(n).c; });
+      top(qc).filter(Boolean).forEach(function (n) { if (Q[n] == null) Q[n] = SB.passAlias(n).v; });
       SB.store.save();
       go('report');
     }, 'See the report →'));
@@ -630,7 +674,26 @@
           draw();
         } }, 'Build cards')),
       h('div', { 'class': 'small muted', style: { marginTop: '6px' } }, 'Each card is drawn in the formation, strength, direction and hash they use most, with their numbers on it. Building again updates the numbers but keeps your drawing changes.'),
-      res));
+      res, passBuild()));
+    function passBuild() {
+      if (!ps.length) return null;
+      var pn = h('input', { type: 'number', min: 1, max: 30, value: S.nPass || 6, style: { width: '64px' } });
+      var fill = SB.passCardsToFill(S.oppId).length;
+      return h('div', { style: { marginTop: '12px', paddingTop: '10px', borderTop: '1px solid var(--line)' } },
+        h('div', { 'class': 'row', style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
+          'Top', pn, 'pass plays, in their most-used formation',
+          h('button', { 'class': 'btn primary', onclick: function () {
+            S.nPass = Math.max(1, +pn.value || 6);
+            var list = SB.buildScoutPassCards(S.oppId, S.nPass, 1), withR = list.filter(function (r) { return r.routes; }).length, fresh = list.filter(function (r) { return !r.have; }).length;
+            SB.toast(list.length ? 'Pass cards: ' + fresh + ' new, ' + withR + ' with routes drawn' : 'No pass cards built - match their formations first', 5000);
+            S.built = { opp: S.oppId, list: list.concat(S.built && S.built.opp === S.oppId ? S.built.list : []) };
+            draw();
+          } }, 'Build pass cards'),
+          fill ? h('button', { 'class': 'btn', title: 'Pass cards you already have with no routes yet', onclick: function () {
+            var n = SB.fillPassCards(S.oppId); SB.toast('Drew routes on ' + n + ' card' + (n === 1 ? '' : 's')); draw();
+          } }, 'Draw routes on ' + fill + ' pass card' + (fill === 1 ? '' : 's')) : null),
+        h('div', { 'class': 'small muted', style: { marginTop: '6px' } }, 'Routes come from step 4 (Match their pass plays). Plays matched to "no routes" get a card you draw yourself.'));
+    }
 
     // run plays
     var pc = count(rn, function (s) { return s.play; });
@@ -698,9 +761,9 @@
   function builtList(list) {
     if (!list.length) return h('p', { 'class': 'err' }, 'No cards were built. Match their formations (step 3) and run plays (step 4) first.');
     return h('div', { style: { marginTop: '10px' } },
-      h('div', { 'class': 'small' }, h('b', {}, list.filter(function (x) { return !x.updated; }).length + ' new'), ', ' + list.filter(function (x) { return x.updated; }).length + ' updated:'),
+      h('div', { 'class': 'small' }, h('b', {}, list.filter(function (x) { return !x.updated && !x.have; }).length + ' new'), ', ' + list.filter(function (x) { return x.updated || x.have; }).length + ' already built:'),
       h('ul', { 'class': 'built' }, list.map(function (x) {
-        return h('li', {}, h('a', { href: '#', onclick: function (e) { e.preventDefault(); SB.app.openPlay(x.id); } }, x.name), x.updated ? h('span', { 'class': 'muted small' }, ' (numbers updated)') : null);
+        return h('li', {}, h('a', { href: '#', onclick: function (e) { e.preventDefault(); SB.app.openPlay(x.id); } }, x.name), x.updated ? h('span', { 'class': 'muted small' }, ' (numbers updated)') : x.have ? h('span', { 'class': 'muted small' }, ' (already had it)') : x.routes ? h('span', { 'class': 'muted small' }, ' (routes drawn)') : null);
       })),
       h('button', { 'class': 'btn', onclick: function () { SB.app.showLibrary(S.oppId); } }, 'See them in the Library'));
   }

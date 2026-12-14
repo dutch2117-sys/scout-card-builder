@@ -136,6 +136,17 @@
         el('line', { x1: q.x, y1: q.y, x2: q.x + 8 * inward, y2: q.y, stroke: th.side, 'stroke-width': 1 }, g);
       }
     });
+    // optional 1-yard grid (Builder only)
+    if (state.grid && !thumb) {
+      for (var gx = Math.ceil(V.xmin); gx <= V.xmax; gx++) {
+        var g1 = this.toScreen(gx, V.ymin), g2 = this.toScreen(gx, V.ymax);
+        el('line', { x1: g1.x, y1: g1.y, x2: g2.x, y2: g2.y, stroke: 'rgba(255,255,255,' + (gx % 5 ? '.09' : '.2') + ')', 'stroke-width': 1 }, g);
+      }
+      for (var gy = Math.ceil(V.ymin); gy <= V.ymax; gy++) {
+        var g3 = this.toScreen(V.xmin, gy), g4 = this.toScreen(V.xmax, gy);
+        el('line', { x1: g3.x, y1: g3.y, x2: g4.x, y2: g4.y, stroke: 'rgba(255,255,255,.09)', 'stroke-width': 1 }, g);
+      }
+    }
     // line of scrimmage
     var l1 = this.toScreen(V.xmin, 0.55), l2 = this.toScreen(V.xmax, 0.55);
     el('line', { x1: l1.x, y1: l1.y, x2: l2.x, y2: l2.y, stroke: th.los, 'stroke-width': 2.4, 'stroke-opacity': .9 }, g);
@@ -190,14 +201,14 @@
         var hg = el('g', { 'class': 'handles' }, svg);
         sa.pts.forEach(function (q, i) {
           var s = self.toScreen(q.x, q.y);
-          var h = el('circle', { cx: s.x, cy: s.y, r: 7, fill: '#fde047', stroke: '#111', 'stroke-width': 1.5, 'data-handle': i, 'data-aid': sa.id, 'class': 'handle', style: 'cursor:grab' }, hg);
+          var h = el('circle', { cx: s.x, cy: s.y, r: SB.coarse ? 11 : 7, fill: '#fde047', stroke: '#111', 'stroke-width': 1.5, 'data-handle': i, 'data-aid': sa.id, 'class': 'handle', style: 'cursor:grab' }, hg);
         });
         // midpoint "add" handles
         var pl = byId[sa.pid];
         var chain = [{ x: pl.x, y: pl.y }].concat(sa.pts);
         for (var i = 0; i < chain.length - 1; i++) {
           var m = self.toScreen((chain[i].x + chain[i + 1].x) / 2, (chain[i].y + chain[i + 1].y) / 2);
-          el('circle', { cx: m.x, cy: m.y, r: 4.5, fill: 'rgba(253,224,71,.5)', stroke: '#111', 'stroke-width': 1, 'data-mid': i, 'data-aid': sa.id, 'class': 'handle', style: 'cursor:copy' }, hg);
+          el('circle', { cx: m.x, cy: m.y, r: SB.coarse ? 8 : 4.5, fill: 'rgba(253,224,71,.5)', stroke: '#111', 'stroke-width': 1, 'data-mid': i, 'data-aid': sa.id, 'class': 'handle', style: 'cursor:copy' }, hg);
         }
       }
     }
@@ -273,7 +284,7 @@
       t.textContent = lab;
     }
     // transparent hit area (bigger for touch)
-    el('circle', { cx: s.x, cy: s.y, r: r + 6, fill: 'transparent', 'data-player': p.id }, g);
+    el('circle', { cx: s.x, cy: s.y, r: r + (SB.coarse ? 14 : 6), fill: 'transparent', 'data-player': p.id }, g);
   };
 
   Field.prototype.drawAssign = function (parent, a, p, th, state, thumb) {
@@ -343,6 +354,7 @@
   SB.viewBox = function (play) {
     var minY = 0;
     (play.players || []).forEach(function (p) { if (p.y < minY) minY = p.y; });
+    (play.assignments || []).forEach(function (a) { a.pts.forEach(function (q) { if (q.y < minY) minY = q.y; }); });   // swings, deep drops
     var ymin = Math.floor(Math.min(-5.5, minY - 1.7) * 2) / 2;
     // width fits the widest player or line (+ room), symmetric around the ball
     var mx = 0;
@@ -350,7 +362,7 @@
     (play.assignments || []).forEach(function (a) { a.pts.forEach(function (q) { mx = Math.max(mx, Math.abs(q.x)); }); });
     (play.texts || []).forEach(function (t) { mx = Math.max(mx, Math.abs(SB.textPos(play, t).x) + 2.5); });
     if (play.defense) (play.defense.players || []).forEach(function (d) { mx = Math.max(mx, Math.abs(d.x)); });
-    var half = Math.ceil(SB.clamp(mx + 2.5, 12, SB.VIEW.xmax));
+    var half = Math.ceil(SB.clamp(mx + 2.5, 12, 30));   // wide splits widen the window
     return { xmin: -half, xmax: half, ymin: ymin, ymax: SB.DEPTHS[play.depth] || SB.DEPTHS.run };
   };
 

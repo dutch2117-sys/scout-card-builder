@@ -17,7 +17,7 @@
   var MODE_KEY = 'scoutCardBuilder.mode';
   var SDK = 'https://www.gstatic.com/firebasejs/13.5.0/';
   var LISTS = ['plays', 'scripts', 'runbook', 'opponents', 'formations', 'marks'];
-  var SINGLES = ['importMap', 'importDefaults', 'week'];
+  var SINGLES = ['importMap', 'importDefaults', 'week', 'season'];
   var KINDS = LISTS.concat(['scout', 'shared', 'alias']);   // alias: one document per Hudl name you matched
   var TRASHED = { plays: 1, scripts: 1, runbook: 1, formations: 1 };
 
@@ -43,14 +43,14 @@
     var d = SB.store.data, m = {};
     if (LISTS.indexOf(kind) >= 0) (d[kind] || []).forEach(function (x) { if (x && x.id) m[x.id] = x; });
     else if (kind === 'scout') Object.keys(d.scout || {}).forEach(function (k) { if (d.scout[k]) m[k] = d.scout[k]; });
-    else if (kind === 'alias') ['formation', 'play'].forEach(function (t) {
+    else if (kind === 'alias') ['formation', 'play', 'pass'].forEach(function (t) {
       var A = (d.aliases || {})[t] || {};
       Object.keys(A).forEach(function (n) { m[aliasId(t, n)] = { t: t, n: n, v: A[n] }; });
     });
     else SINGLES.forEach(function (k) { if (d[k] != null) m[k] = d[k]; });
     return m;
   }
-  function aliasId(t, n) { return t[0] + '_' + hash(n); }
+  function aliasId(t, n) { return (t === 'pass' ? 'q' : t[0]) + '_' + hash(n); }
   function putLocal(kind, id, val) {
     var d = SB.store.data;
     if (LISTS.indexOf(kind) >= 0) {
@@ -60,10 +60,10 @@
       else arr.push(val);
       if (kind === 'opponents') arr.sort(function (a, b) { return String(a.name).localeCompare(b.name); });
     } else if (kind === 'scout') d.scout[id] = val;
-    else if (kind === 'alias') { if (val && d.aliases[val.t]) d.aliases[val.t][val.n] = val.v; }
+    else if (kind === 'alias') { if (val && val.t) { d.aliases[val.t] = d.aliases[val.t] || {}; d.aliases[val.t][val.n] = val.v; } }
     else if (id === 'aliases') {
       // the old all-in-one list (before each name got its own document): take names we don't have yet
-      ['formation', 'play'].forEach(function (t) {
+      ['formation', 'play', 'pass'].forEach(function (t) {
         var mine = d.aliases[t], theirs = (val && val[t]) || {};
         Object.keys(theirs).forEach(function (n) { if (!(n in mine)) mine[n] = theirs[n]; });
       });
@@ -74,7 +74,7 @@
     var d = SB.store.data;
     if (LISTS.indexOf(kind) >= 0) d[kind] = d[kind].filter(function (x) { return x.id !== id; });
     else if (kind === 'scout') delete d.scout[id];
-    else if (kind === 'alias') ['formation', 'play'].forEach(function (t) {
+    else if (kind === 'alias') ['formation', 'play', 'pass'].forEach(function (t) {
       var A = d.aliases[t];
       Object.keys(A).forEach(function (n) { if (aliasId(t, n) === id) delete A[n]; });
     });
@@ -406,7 +406,7 @@
     if (!d) return 0;
     SB.store.importJSON(JSON.stringify({ data: d }), 'merge');
     // the merge keeps the team's own Hudl matches; add the ones only this browser had
-    ['formation', 'play'].forEach(function (k) {
+    ['formation', 'play', 'pass'].forEach(function (k) {
       var t = SB.store.data.aliases[k], mine = d.aliases[k] || {};
       Object.keys(mine).forEach(function (n) { if (!(n in t)) t[n] = mine[n]; });
     });
